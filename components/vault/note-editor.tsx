@@ -11,6 +11,7 @@ import {
   ChevronDown,
   CircleDashed,
   Copy,
+  History,
   Layers,
   ListChecks,
   Palette,
@@ -21,6 +22,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -28,6 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ColorPicker, PaintedIcon } from "@/components/vault/colors";
 import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
+import { OlderVersions } from "@/components/vault/older-versions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { useMoveSpace } from "@/components/vault/private-door";
 import { ReminderLabel } from "@/components/vault/reminders";
@@ -52,9 +55,11 @@ import {
 export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteForever: () => void }) {
   const { data, commit } = useVault();
   const { draft, change, flush, forget } = useDraft(note);
+  const [opened] = useState(note);
   // A new checklist starts in its first line.
   const [focusItem, setFocusItem] = useState(note.kind === "list" && isEmptyNote(note) ? (note.items[0]?.id ?? null) : null);
   const [formatting, setFormatting] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   /** The note's window: menus stay inside it */
   const [frame, setFrame] = useState<HTMLElement | null>(null);
 
@@ -70,7 +75,11 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
   const close = () => {
     if (!inTrash && isEmptyNote(draft)) {
       const isSaved = data.notes.some((saved) => saved.id === draft.id);
-      return finish(() => commit({ remove: isSaved ? [draft.id] : [] }));
+      return finish(() => {
+        commit({ remove: isSaved ? [draft.id] : [] });
+        // Emptied, maybe by accident.
+        if (isSaved && !isEmptyNote(opened)) toast("Empty note deleted", { action: { label: "Undo", onClick: () => commit({ save: [opened] }) } });
+      });
     }
     closeNote();
   };
@@ -148,6 +157,20 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
               >
                 <Bell className={cn(draft.reminder && "fill-current")} />
               </ReminderPicker>
+            )}
+            {!inTrash && (
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                aria-label="Older versions"
+                title="Older versions"
+                onClick={() => {
+                  flush();
+                  setShowVersions(true);
+                }}
+              >
+                <History />
+              </Button>
             )}
             {!inTrash && (
               <Button
@@ -350,6 +373,16 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
             </>
           )}
         </div>
+        {showVersions && (
+          <OlderVersions
+            note={draft}
+            onRestore={(next) => {
+              change(next);
+              flush(true);
+            }}
+            onClose={() => setShowVersions(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

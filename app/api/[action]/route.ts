@@ -5,6 +5,7 @@ import { linkInfo } from "@/lib/server/link-info";
 import * as pin from "@/lib/server/pin";
 import { addDevice, pushKey, snooze } from "@/lib/server/reminders";
 import { sync } from "@/lib/server/sync";
+import { versions } from "@/lib/server/versions";
 import { requests, type Action, type Replies, type RequestOf } from "@/lib/vault/protocol";
 
 const actions: { [A in Action]: (body: RequestOf<A>) => Promise<Replies[A]> } = {
@@ -29,6 +30,7 @@ const actions: { [A in Action]: (body: RequestOf<A>) => Promise<Replies[A]> } = 
   "add-device": addDevice,
   "push-key": pushKey,
   snooze,
+  versions,
   sync,
 };
 

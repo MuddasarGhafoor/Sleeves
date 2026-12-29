@@ -2,6 +2,7 @@ import { isPrivate, unlockRecord, type SpaceKeys } from "./crypto.ts";
 import { mergeVersions, type VaultItem } from "./model.ts";
 import type { RequestOf, SyncReply } from "./protocol.ts";
 import { sealItem, type SealedReminder } from "./reminders.ts";
+import { keepBefore } from "./versions.ts";
 
 /**
  * Keeps this device and the server the same. Changes are always saved on the device first and
@@ -24,6 +25,12 @@ export type LocalRecord = {
   waiting?: { sealed: string; revision: number };
   /** While dirty: the reminder that goes along. null = take it away, undefined = nothing about it. */
   remind?: SealedReminder | null;
+  /** While dirty: the server should set aside what it has now (versions.ts). */
+  keep?: "hour" | "now";
+};
+type LocalChange = Pick<LocalRecord, "id" | "sealed" | "remind"> & {
+  /** Is the version it takes the place of worth keeping? */
+  keepOld?: (base: string) => Promise<LocalRecord["keep"]>;
 };
 
 /** What an item is now and in which space, for the screen. null = gone, or private and locked. */
@@ -47,9 +54,9 @@ const PUSH_COUNT = 200;
 const PUSH_BYTES = 1_500_000;
 
 /** Saves changes on this device. `moved` = they may go to the other space. Call inside `exclusive`. */
-export async function saveLocally(store: RecordStore, changes: Pick<LocalRecord, "id" | "sealed" | "remind">[], moved = false) {
+export async function saveLocally(store: RecordStore, changes: LocalChange[], moved = false) {
   const current = await store.read(changes.map((change) => change.id));
-  const put = changes.map(({ id, sealed, remind }): LocalRecord => {
+  const save = async ({ id, sealed, remind, keepOld }: LocalChange): Promise<LocalRecord> => {
     const old = current.get(id);
     const revision = old?.revision ?? 0;
     // Edited here just after another device or tab moved it: never put it back by accident.
@@ -57,9 +64,11 @@ export async function saveLocally(store: RecordStore, changes: Pick<LocalRecord,
       old?.sealed && sealed && !moved && inPrivate(old.sealed) !== inPrivate(sealed)
         ? { sealed: old.sealed, revision }
         : old?.waiting;
-    return { id, sealed, revision, dirty: 1, base: baseOf(old?.dirty ? old.base : (old?.sealed ?? null), sealed), waiting, remind: remind === undefined ? old?.remind : remind };
-  });
-  await store.write({ put });
+    const base = baseOf(old?.dirty ? old.base : (old?.sealed ?? null), sealed);
+    const keep = base && sealed ? await keepOld?.(base) : undefined;
+    return { id, sealed, revision, dirty: 1, base, waiting, remind: remind === undefined ? old?.remind : remind, keep };
+  };
+  await store.write({ put: await Promise.all(changes.map(save)) });
 }
 
 type SyncOptions = {
@@ -90,7 +99,7 @@ export async function syncVault({ store, keys, send, exclusive, onChange }: Sync
     const { since, sent } = await exclusive(async () => ({ since: await store.cursor(), sent: firstBatch(await ready(store)) }));
     const reply = await send({
       since,
-      changes: sent.map((record) => ({ id: record.id, sealed: record.sealed, base: record.revision, remind: record.remind })),
+      changes: sent.map((record) => ({ id: record.id, sealed: record.sealed, base: record.revision, remind: record.remind, keep: record.keep })),
     });
     const left = await exclusive(async () => {
       await apply(sent, reply);
@@ -151,7 +160,12 @@ async function applyReply(
     if (!now || !saved) continue;
     // Changed again while it was being sent? Then it stays dirty, based on what was just saved.
     if (now.sealed === saved.sealed) keep(id, now.sealed, revision);
-    else put.push({ ...now, revision, base: baseOf(saved.sealed, now.sealed) });
+    else {
+      // The server has what was just saved now, so that is what may be worth keeping.
+      const base = baseOf(saved.sealed, now.sealed);
+      const [before, after] = base ? await Promise.all([base, now.sealed].map((sealed) => read(id, sealed).catch(() => null))) : [null, null];
+      put.push({ ...now, revision, base, keep: before && after ? keepBefore(before, after) : undefined });
+    }
   }
 
   for (const { id, sealed, revision } of reply.records) {
@@ -185,7 +199,8 @@ async function applyReply(
     if (inPrivate(sealed) === secret && JSON.stringify(item) === JSON.stringify(theirs)) keep(id, sealed, revision);
     else {
       const merged = await sealItem(key, item, secret);
-      put.push({ ...merged, revision, dirty: 1, base: baseOf(sealed, merged.sealed) });
+      const base = baseOf(sealed, merged.sealed);
+      put.push({ ...merged, revision, dirty: 1, base, keep: base ? keepBefore(theirs, item) : undefined });
     }
     updates.push({ id, private: secret, item });
     if (copy) {

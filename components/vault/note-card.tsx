@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Copy,
   Ellipsis,
+  History,
   Layers,
   Pin,
   PinOff,
@@ -29,6 +30,7 @@ import {
 import { PaintedIcon } from "@/components/vault/colors";
 import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
+import { OlderVersions } from "@/components/vault/older-versions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { useMoveSpace } from "@/components/vault/private-door";
 import { ReminderLabel } from "@/components/vault/reminders";
@@ -58,6 +60,7 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
   const { data, commit } = useVault();
   const actions = noteActions([note], commit);
   const moveSpace = useMoveSpace();
+  const [showVersions, setShowVersions] = useState(false);
   const links = noteLinks(note);
   const inTrash = note.trashedAt !== null;
   const items = note.items.filter((item) => item.text.trim());
@@ -195,6 +198,9 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
                 <DropdownMenuItem onClick={() => moveSpace.run([note])}>
                   <moveSpace.Icon /> {moveSpace.label}
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShowVersions(true)}>
+                  <History /> Older versions
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={actions.trash}>
                   <Trash2 /> Move to trash
@@ -204,6 +210,7 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
           </>
         )}
       </div>
+      {showVersions && <OlderVersions note={note} onRestore={(next) => commit({ save: [next] }, true)} onClose={() => setShowVersions(false)} />}
     </article>
   );
 });

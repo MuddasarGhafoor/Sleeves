@@ -394,3 +394,68 @@ test("the reminder goes along with its item, also after combining two versions",
   await phone.sync(send);
   assert.equal(sent.at(-1), null);
 });
+
+test("a change says once that the server should set the old text aside", async () => {
+  const server = fakeServer();
+  const records = new Map<string, LocalRecord>();
+  let cursor = 0;
+  const store: RecordStore = {
+    read: async (ids) => new Map(ids.flatMap((id) => (records.has(id) ? [[id, { ...records.get(id)! }] as const] : []))),
+    dirty: async () => [...records.values()].filter((record) => record.dirty).map((record) => ({ ...record })),
+    cursor: async () => cursor,
+    write: async (change) => {
+      for (const record of change.put) records.set(record.id, record);
+      for (const id of change.drop ?? []) records.delete(id);
+      cursor = change.cursor ?? cursor;
+    },
+  };
+  const asked: (string | undefined)[] = [];
+  const old: string[] = [];
+  const save = async (body: string) => {
+    const { sealed } = await sealItem(key, { ...newNote(null, 1), id: "n1", body }, false);
+    await saveLocally(store, [{ id: "n1", sealed, keepOld: async (base) => (old.push((await unlockRecord<Note>(key, "n1", base)).body), "now") }]);
+  };
+  const sync = () =>
+    syncVault({
+      store,
+      keys: () => ({ normal: key, private: null }),
+      send: async (request) => {
+        asked.push(...request.changes.map((change) => change.keep));
+        return server.send(request);
+      },
+      exclusive: (work) => work(),
+      onChange: () => {},
+    });
+  // Nothing was there before the first one.
+  await save("first");
+  await sync();
+  // Two saves before it goes online: compared with what the server has.
+  await save("second");
+  await save("third");
+  await sync();
+  await sync();
+  assert.deepEqual(asked, [undefined, "now"]);
+  assert.deepEqual(old, ["first", "first"]);
+
+  // Wiped while a longer text was still on its way: that text is the one to keep.
+  const long = "GitHub: github.com, LinkedIn: linkedin.com, and call the electrician on Friday";
+  await save(long);
+  asked.length = 0;
+  let wiped = false;
+  await syncVault({
+    store,
+    keys: () => ({ normal: key, private: null }),
+    send: async (request) => {
+      asked.push(...request.changes.map((change) => change.keep));
+      if (!wiped) {
+        wiped = true;
+        const { sealed } = await sealItem(key, { ...newNote(null, 1), id: "n1", body: "oops" }, false);
+        await saveLocally(store, [{ id: "n1", sealed, keepOld: async () => undefined }]);
+      }
+      return server.send(request);
+    },
+    exclusive: (work) => work(),
+    onChange: () => {},
+  });
+  assert.deepEqual(asked, ["now", "now"]);
+});

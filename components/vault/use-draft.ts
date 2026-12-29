@@ -24,11 +24,12 @@ export function useDraft<T extends Note | Task>(item: T) {
     save.current = commit;
   }, [commit]);
 
-  const flush = useCallback(() => {
+  /** `keepOld` = the text before becomes an older version. */
+  const flush = useCallback((keepOld = false) => {
     clearTimeout(timer.current);
     if (unsaved.current) {
       known.current = unsaved.current;
-      save.current({ save: [unsaved.current] });
+      save.current({ save: [unsaved.current] }, keepOld);
     }
     unsaved.current = null;
   }, []);
@@ -64,7 +65,7 @@ export function useDraft<T extends Note | Task>(item: T) {
       setDraft(next);
       unsaved.current = next;
       clearTimeout(timer.current);
-      timer.current = setTimeout(flush, SAVE_DELAY);
+      timer.current = setTimeout(() => flush(), SAVE_DELAY);
     },
     [flush],
   );

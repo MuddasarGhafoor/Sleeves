@@ -108,6 +108,7 @@ model Vault {
   bytes        Int      @default(0)
   createdAt    DateTime    @default(now())
   records      Record[]
+  versions     RecordVersion[]
   reminders    Reminder[]
   privatePin   PrivatePin?
 
@@ -129,6 +130,24 @@ model Record {
   @@id([userId, id])
   @@index([userId, revision])
   @@map("record")
+}
+
+/// What a note said before (lib/server/versions.ts), as locked as the note itself
+model RecordVersion {
+  userId   String
+  vault    Vault    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// The record it belongs to
+  id       String
+  /// The revision it had
+  revision Int
+  sealed   String
+  size     Int
+  /// When something else took its place
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, id, revision])
+  @@index([at])
+  @@map("record_version")
 }
 
 /// When to wake the devices for a task or note (lib/server/reminders.ts)

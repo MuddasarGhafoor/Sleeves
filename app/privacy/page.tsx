@@ -28,6 +28,7 @@ export default function PrivacyPage() {
             <Points
               items={[
                 "Your notes, checklists, tasks, folders and categories, with their names, colors and dates.",
+                "What a note said before a change: the last 5 versions, for 30 days.",
                 "Your private notes, which also need your PIN or password on your own device.",
                 "Your password, recovery key and PIN. They never leave your device.",
               ]}
@@ -75,7 +76,7 @@ export default function PrivacyPage() {
 
           <Section title="Leaving">
             <p>
-              Notes in the trash are deleted after 30 days, or right away if you empty it. To delete everything, open the account menu, choose “Account and
+              Notes in the trash are deleted after 30 days, or right away if you empty it. Their older versions go with them. To delete everything, open the account menu, choose “Account and
               security” and then “Delete account”. All your notes and your email address are removed from the database at once. Backup files that you saved
               yourself stay with you.
             </p>

@@ -40,6 +40,7 @@ import {
   type Account,
 } from "@/lib/vault/storage";
 import { saveLocally, syncVault, type LocalRecord, type Update } from "@/lib/vault/sync";
+import { keepBefore, type NoteVersion } from "@/lib/vault/versions";
 
 /**
  * There are two spaces: the normal notes, open as long as the device is signed in, and the private
@@ -85,6 +86,8 @@ type Actions = ReturnType<typeof makeActions> & {
   untilSynced: () => Promise<boolean>;
   /** Everything on this device in one locked file. */
   makeBackup: () => Promise<string>;
+  /** What a note said before, newest first. Needs internet: they are not on the device. */
+  olderVersions: (id: string) => Promise<NoteVersion[]>;
   noteBackup: (part: Partial<Pick<BackupInfo, "savedAt" | "quietUntil">>) => void;
   /**
    * Adds what is missing. `typed` opens the file. Private notes in it also need this account's
@@ -101,7 +104,8 @@ export type Restored =
 type OpenVault = {
   data: VaultData;
   isPrivate: boolean;
-  commit: (change: Partial<Change>) => void;
+  /** `keepOld` = the text it takes the place of becomes an older version in any case. */
+  commit: (change: Partial<Change>, keepOld?: boolean) => void;
   /** To the other space. Moving into the private notes needs their key. */
   moveNotes: (notes: (Note | Task)[], privateKey?: CryptoKey) => void;
   /** Tells when another device or tab changed an item. */
@@ -596,7 +600,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   /** Saves in one space. `moved` = the items may come from the other one. */
   const write = useCallback(
-    (key: CryptoKey, secret: boolean, { save = [], remove = [] }: Partial<Change>, moved = false) => {
+    (key: CryptoKey, secret: boolean, { save = [], remove = [] }: Partial<Change>, moved = false, keepOld = false) => {
       if (!userId || (save.length === 0 && remove.length === 0)) return;
       const updates: Update[] = [
         ...save.map((item) => ({ id: item.id, private: secret, item })),
@@ -606,7 +610,16 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setSync((current) => (current.status === "synced" ? { status: "syncing" } : current));
       waiting.current += 1;
       exclusive(async () => {
-        const sealed = await Promise.all(save.map((item) => sealItem(key, item, secret)));
+        const sealed = await Promise.all(
+          save.map(async (item) => ({
+            ...(await sealItem(key, item, secret)),
+            keepOld: async (base: string) => {
+              if (item.type !== "note") return undefined;
+              const before = await unlockRecord<VaultItem>(key, item.id, base).catch(() => null);
+              return keepOld ? "now" : keepBefore(before, item);
+            },
+          })),
+        );
         if (sealed.some((record) => record.sealed.length > MAX_SEALED)) throw new TooLongError();
         await saveLocally(recordStore(userId), [...sealed, ...remove.map((id) => ({ id, sealed: null }))], moved);
       })
@@ -634,8 +647,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const spaceKey = openSpace?.key ?? null;
   const backupInfo = state.status === "open" ? state.data.backup : null;
   const commit = useCallback(
-    (change: Partial<Change>) => {
-      if (spaceKey) write(spaceKey, isPrivateOpen, change);
+    (change: Partial<Change>, keepOld = false) => {
+      if (spaceKey) write(spaceKey, isPrivateOpen, change, false, keepOld);
     },
     [spaceKey, isPrivateOpen, write],
   );
@@ -668,8 +681,18 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     return () => void watchers.current.delete(id);
   }, []);
 
-  const actions = useMemo<Actions>(
-    () => ({
+  const actions = useMemo<Actions>(() => {
+    const untilSynced = async () => {
+      await runSync.current();
+      for (let waited = 0; waited < 60_000; waited += 200) {
+        const status = syncStatus.current;
+        if (status === "synced") return true;
+        if (status === "offline" || status === "problem") return false;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return false;
+    };
+    return {
       ...makeActions(account, { set: setState, tell, reauth, forgetDevice }),
       openPrivate: async (secret) => {
         if (!key) return;
@@ -688,15 +711,19 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         lockHere();
         tell({ lock: true });
       },
-      untilSynced: async () => {
-        await runSync.current();
-        for (let waited = 0; waited < 60_000; waited += 200) {
-          const status = syncStatus.current;
-          if (status === "synced") return true;
-          if (status === "offline" || status === "problem") return false;
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
-        return false;
+      untilSynced,
+      olderVersions: async (id) => {
+        // The last change first: it can make a new version.
+        await untilSynced();
+        const list = await call("versions", { id });
+        const notes = await Promise.all(
+          list.map(async ({ revision, sealed }): Promise<NoteVersion | null> => {
+            const opens = isPrivate(sealed) ? privateKey.current : key;
+            const note = opens && (await unlockRecord<Note>(opens, id, sealed).catch(() => null));
+            return note && { revision, note };
+          }),
+        );
+        return notes.filter((version) => version !== null);
       },
       makeBackup: async () => {
         if (!account) throw new Error("Nobody is signed in.");
@@ -726,9 +753,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         const undo = () => write(key, false, { remove: items.map((item) => item.id) });
         return { status: "done", count: items.length, unreadable: found.unreadable, undo };
       },
-    }),
-    [account, key, backupInfo, tell, forgetDevice, lockHere, write],
-  );
+    };
+  }, [account, key, backupInfo, tell, forgetDevice, lockHere, write]);
   const syncNow = useCallback(async () => {
     setChecking(true);
     // Long enough to see that something happened.

@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/server/auth";
 import { PublicError } from "@/lib/server/errors";
 import { prisma } from "@/lib/server/prisma";
 import { saveReminders } from "@/lib/server/reminders";
+import { dropVersions, keepVersions } from "@/lib/server/versions";
 import { MAX_VAULT_BYTES, type RequestOf, type SyncReply } from "@/lib/vault/protocol";
 
 const MAX_RECORDS = 30_000;
@@ -33,14 +34,11 @@ async function exchange(userId: string, { since, changes }: RequestOf<"sync">): 
         select revision, bytes from vault where "userId" = ${userId} for update`;
       if (!vault) throw new PublicError(404, "This account has no notes storage.");
 
-      const existing = new Map(
-        (
-          await tx.record.findMany({
-            where: { userId, id: { in: changes.map((change) => change.id) } },
-            select: { id: true, revision: true, size: true },
-          })
-        ).map((record) => [record.id, record]),
-      );
+      // `space`: v = normal, p = private, null = deleted
+      const found = await tx.$queryRaw<{ id: string; revision: number; size: number; space: string | null }[]>`
+        select id, revision, size, left(sealed, 1) as space from record
+        where "userId" = ${userId} and id = any(${changes.map((change) => change.id)}::text[])`;
+      const existing = new Map(found.map((record) => [record.id, record]));
       const saved = changes.filter((change) => {
         const current = existing.get(change.id);
         // Size 0 = deleted. Devices forget what they deleted, so undoing that comes without its revision.
@@ -61,6 +59,9 @@ async function exchange(userId: string, { since, changes }: RequestOf<"sync">): 
       if (added > 0 && (await tx.record.count({ where: { userId } })) + added > MAX_RECORDS) throw full();
 
       if (rows.length > 0) {
+        const left = saved.filter(({ id, sealed }) => existing.get(id)?.space && existing.get(id)?.space !== sealed?.[0]);
+        await dropVersions(tx, userId, left.map((change) => change.id));
+        await keepVersions(tx, userId, saved.filter((change) => !left.includes(change)));
         await tx.$executeRaw`
           insert into record ("userId", id, sealed, size, revision)
           select ${userId}, * from unnest(

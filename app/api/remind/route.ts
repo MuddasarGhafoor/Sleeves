@@ -1,9 +1,10 @@
 import { sendDue } from "@/lib/server/reminders";
+import { deleteOldVersions } from "@/lib/server/versions";
 
-/** Called every minute. It takes no input, tells nothing, and only sends what is due anyway. */
+/** Called every minute. It takes no input, tells nothing, and only does what is due anyway. */
 export async function POST() {
   try {
-    await sendDue();
+    await Promise.all([sendDue(), deleteOldVersions()]);
     return new Response(null, { status: 204 });
   } catch (error) {
     console.error("[reminders]", error);

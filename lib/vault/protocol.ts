@@ -60,6 +60,8 @@ export const requests = {
   "push-key": z.object({}),
   /** Reminds again in an hour. */
   snooze: z.object({ id: z.uuid() }),
+  /** Older versions of one note */
+  versions: z.object({ id: z.uuid() }),
   sync: z.object({
     since: z.int().min(0),
     changes: z
@@ -68,6 +70,8 @@ export const requests = {
           id: z.uuid(),
           sealed: sealedRecord.max(MAX_SEALED).nullable(),
           base: z.int().min(0),
+          /** Set the old text aside first: always, or if that wasn't done in the last hour (versions.ts). */
+          keep: z.enum(["hour", "now"]).optional(),
           /** When to send a notification, and its locked words (null = private). Left out = as it was. */
           remind: z.object({ at: z.int().min(0).max(MAX_DATE), text: sealed.max(1500).nullable() }).nullish(),
         }),
@@ -85,6 +89,7 @@ type Pin = z.infer<typeof pin>;
 
 /** A signed-in device. `browser` is what its browser says about itself. */
 export type Device = { id: string; browser: string; usedAt: number; current: boolean };
+export type SealedVersion = { revision: number; sealed: string };
 export type SignedIn = { userId: string; email: string; lock: Lock; pin: Pin | null };
 export type SyncReply = {
   /** Changes that were saved, with their new revision. The others were made to an older version. */
@@ -123,6 +128,7 @@ export type Replies = {
   "add-device": null;
   "push-key": { key: string };
   snooze: null;
+  versions: SealedVersion[];
   /** `email`: it can have been changed on another device. */
   sync: SyncReply & { email: string };
 };
