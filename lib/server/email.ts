@@ -1,5 +1,7 @@
 import "server-only";
+import { lookup } from "node:dns/promises";
 import nodemailer from "nodemailer";
+import { PublicError } from "@/lib/server/errors";
 import { appName } from "@/lib/site";
 
 /**
@@ -32,8 +34,42 @@ async function sendEmail(email: { to: string; subject: string; lines: string[]; 
     </div>
   </body>
 </html>`;
-  const transport = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
-  await transport.sendMail({ from: { name: appName, address: user }, to: email.to, subject: email.subject, text, html });
+  const send = async () =>
+    (await gmail(user, pass)).sendMail({ from: { name: appName, address: user }, to: email.to, subject: email.subject, text, html });
+  try {
+    await send().catch((error) => {
+      // One more try, only if there was no connection yet: so nobody gets it twice.
+      if (error.command !== "CONN") throw error;
+      return send();
+    });
+  } catch (error) {
+    const { code, response, message } = error as { code?: string; response?: string; message: string };
+    // Not the whole error: that has the person's address in it.
+    if (code === "EAUTH") console.error("[email] Gmail refused the sign-in. Check GMAIL_USER and GMAIL_APP_PASSWORD (an app password, not the normal one).");
+    else console.error("[email] Not sent.", code, response ?? message);
+    throw new PublicError(503, "The email couldn't be sent. Try again in a few minutes.");
+  }
+}
+
+const GMAIL = "smtp.gmail.com";
+
+/**
+ * Finds Gmail's address with the system's own lookup. Nodemailer's lookup waits for an IPv6 answer
+ * that some routers never give, and then gives up.
+ */
+async function gmail(user: string, pass: string) {
+  const { address } = await lookup(GMAIL, { family: 4 });
+  return nodemailer.createTransport({
+    host: address,
+    port: 465,
+    secure: true,
+    // The certificate still has to be Gmail's.
+    tls: { servername: GMAIL },
+    auth: { user, pass },
+    connectionTimeout: 8_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 15_000,
+  });
 }
 
 export const sendCodeEmail = (to: string, code: string) =>
