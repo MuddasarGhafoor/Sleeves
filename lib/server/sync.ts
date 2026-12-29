@@ -18,21 +18,25 @@ const PAGE_RECORDS = 1000;
  * made to (`base`); if the server has another one by now, it is refused and the browser first
  * combines the two versions.
  */
-export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncReply> {
+export async function sync(request: RequestOf<"sync">): Promise<SyncReply & { email: string }> {
   const { user } = await requireSession();
-  if (changes.length === 0) return { accepted: [], ...(await changedSince(prisma, user.id, since)) };
+  return { ...(await exchange(user.id, request)), email: user.email };
+}
+
+async function exchange(userId: string, { since, changes }: RequestOf<"sync">): Promise<SyncReply> {
+  if (changes.length === 0) return { accepted: [], ...(await changedSince(prisma, userId, since)) };
 
   return prisma.$transaction(
     async (tx) => {
       // Devices of the same person wait for each other here, so revisions never overlap.
       const [vault] = await tx.$queryRaw<{ revision: number; bytes: number }[]>`
-        select revision, bytes from vault where "userId" = ${user.id} for update`;
+        select revision, bytes from vault where "userId" = ${userId} for update`;
       if (!vault) throw new PublicError(404, "This account has no notes storage.");
 
       const existing = new Map(
         (
           await tx.record.findMany({
-            where: { userId: user.id, id: { in: changes.map((change) => change.id) } },
+            where: { userId, id: { in: changes.map((change) => change.id) } },
             select: { id: true, revision: true, size: true },
           })
         ).map((record) => [record.id, record]),
@@ -54,12 +58,12 @@ export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncR
       // Deleting must always work, also when it's full.
       if (growth > 0 && vault.bytes + growth > MAX_VAULT_BYTES) throw full();
       const added = rows.filter((row) => !existing.has(row.id)).length;
-      if (added > 0 && (await tx.record.count({ where: { userId: user.id } })) + added > MAX_RECORDS) throw full();
+      if (added > 0 && (await tx.record.count({ where: { userId } })) + added > MAX_RECORDS) throw full();
 
       if (rows.length > 0) {
         await tx.$executeRaw`
           insert into record ("userId", id, sealed, size, revision)
-          select ${user.id}, * from unnest(
+          select ${userId}, * from unnest(
             ${rows.map((row) => row.id)}::text[],
             ${rows.map((row) => row.sealed)}::text[],
             ${rows.map((row) => row.size)}::int[],
@@ -68,14 +72,14 @@ export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncR
           on conflict ("userId", id) do update
           set sealed = excluded.sealed, size = excluded.size, revision = excluded.revision`;
         await tx.vault.update({
-          where: { userId: user.id },
+          where: { userId },
           data: { revision: vault.revision + rows.length, bytes: vault.bytes + growth },
         });
-        await saveReminders(tx, user.id, saved);
+        await saveReminders(tx, userId, saved);
       }
 
       const accepted = rows.map(({ id, revision }) => ({ id, revision }));
-      const reply = await changedSince(tx, user.id, since);
+      const reply = await changedSince(tx, userId, since);
       const own = new Set(accepted.map((record) => record.id));
       return { accepted, ...reply, records: reply.records.filter((record) => !own.has(record.id)) };
     },

@@ -10,7 +10,18 @@ import { cn } from "@/lib/utils";
  * The screens before the notes: home, sign in, sign up, PIN and so on. Logo on top, everything in
  * the middle, purple main buttons. `data-entry` lets shared form parts fit in (`in-data-entry:`).
  */
-export function EntryScreen({ card = true, className, children }: { card?: boolean; className?: string; children: React.ReactNode }) {
+export function EntryScreen({
+  card = true,
+  privacy,
+  className,
+  children,
+}: {
+  card?: boolean;
+  /** A link to the privacy page at the bottom. In a new tab where something can be typed already. */
+  privacy?: "link" | "new tab";
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div
       data-entry
@@ -25,6 +36,17 @@ export function EntryScreen({ card = true, className, children }: { card?: boole
         </Link>
         {card ? <div className="w-full sm:rounded-2xl sm:border sm:bg-card sm:p-8">{children}</div> : children}
       </main>
+      {privacy && (
+        <p className="pb-6 text-center text-sm">
+          <Link
+            href="/privacy"
+            target={privacy === "new tab" ? "_blank" : undefined}
+            className="rounded-md px-2 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Privacy
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

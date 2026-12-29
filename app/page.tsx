@@ -9,7 +9,7 @@ const button = "h-11 w-full px-6 sm:w-40";
 /** A simple start page; the real home page comes later. */
 export default function HomePage() {
   return (
-    <EntryScreen card={false} className="max-w-2xl text-center">
+    <EntryScreen card={false} privacy="link" className="max-w-2xl text-center">
       <p className="mb-3 font-medium text-muted-foreground">{appName}</p>
       <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Notes that stay where you put them.</h1>
       <p className="mt-4 text-pretty text-muted-foreground sm:text-lg">Folders, categories and notes that only you can read.</p>

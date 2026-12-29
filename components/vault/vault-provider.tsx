@@ -7,7 +7,6 @@ import { enterPrivate, leavePrivate, watchPrivateAddress } from "@/components/va
 import { ApiError, call, OfflineError } from "@/lib/vault/api";
 import { BACKUP_INFO, openBackup, privateKeyWith, writeBackup, type Backup, type BackupInfo } from "@/lib/vault/backup";
 import {
-  addPrivate,
   changePassword,
   createPin,
   createVault,
@@ -15,11 +14,13 @@ import {
   passwordKeys,
   pinProof,
   recoveryProof,
+  renewRecovery,
   unlockPrivate,
   unlockRecord,
   unlockVault,
   unlockWithPin,
   WrongSecretError,
+  type PasswordKeys,
   type SpaceKeys,
   type VaultKey,
 } from "@/lib/vault/crypto";
@@ -106,6 +107,9 @@ type OpenVault = {
   /** Tells when another device or tab changed an item. */
   watch: (id: string, listener: (item: VaultItem) => void) => () => void;
 };
+
+/** To show once. `finish` makes it the one that works. */
+export type NewRecovery = { key: string; finish: () => Promise<void> };
 
 type Message = { ids: string[] } | { account: true } | { lock: true };
 
@@ -220,6 +224,16 @@ function makeActions(account: Account | null, { set, tell, reauth, forgetDevice 
     }
   };
 
+  /** A new recovery key. Only `finish` saves it, so nothing changes until it was written down. */
+  const recoveryFor = async (lock: Account["lock"], keys: PasswordKeys) => {
+    const made = await renewRecovery(lock, keys);
+    const finish = async () => {
+      await online(call("new-recovery", { authKey: keys.authKey, recoveryProof: made.recoveryProof, lock: made.lock }));
+      await save({ lock: made.lock });
+    };
+    return { key: made.key, recovery: { key: made.recoveryKey, finish } };
+  };
+
   /** Checks a password with the server. */
   const signInOnline = async (email: string, password: string) => {
     const keys = await passwordKeys(password, await call("prelogin", { email }));
@@ -291,9 +305,9 @@ function makeActions(account: Account | null, { set, tell, reauth, forgetDevice 
 
     /**
      * The key of the private notes. An account from before private notes first gets one, together
-     * with a new recovery key; only `finish` saves that, so nothing changes until it was written down.
+     * with a new recovery key.
      */
-    async privateByPassword(password: string): Promise<{ key: VaultKey; recovery?: { key: string; finish: () => Promise<void> } }> {
+    async privateByPassword(password: string): Promise<{ key: VaultKey; recovery?: NewRecovery }> {
       const { lock } = needAccount();
       if (lock.private) return { key: await unlockPrivate(lock, { password }) };
 
@@ -304,13 +318,28 @@ function makeActions(account: Account | null, { set, tell, reauth, forgetDevice 
         await save(now);
         return { key };
       }
-      const made = await addPrivate(now.lock, keys);
-      const finish = async () => {
-        await online(call("add-private", { authKey: keys.authKey, recoveryProof: made.recoveryProof, lock: { ...made.lock, private: made.lock.private! } }));
-        await save({ lock: made.lock });
-      };
-      return { key: made.key, recovery: { key: made.recoveryKey, finish } };
+      return recoveryFor(now.lock, keys);
     },
+
+    async newRecovery(password: string): Promise<NewRecovery> {
+      const { lock } = await online(call("account", {}));
+      return (await recoveryFor(lock, await passwordKeys(password, lock))).recovery;
+    },
+
+    /** Sends a code to the new address. */
+    async sendEmailCode(email: string, password: string) {
+      const { lock } = await online(call("account", {}));
+      const { authKey } = await passwordKeys(password, lock);
+      await online(call("email-code", { email, authKey }));
+    },
+    async changeEmail(email: string, code: string) {
+      await online(call("change-email", { email, code }));
+      await save({ email });
+    },
+
+    devices: () => online(call("devices", {})),
+    /** Without `id`: every device but this one */
+    signOutDevice: (id?: string) => online(call("sign-out-device", { id })),
 
     async setPin({ raw }: Pick<VaultKey, "raw">, pin: string) {
       const { lock, proof, secret } = await createPin(needKey(), raw, pin);
@@ -460,9 +489,25 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const send: Parameters<typeof syncVault>[0]["send"] = async (request) => {
+    const request = async (body: Parameters<typeof call<"sync">>[1]) => {
+      const reply = await call("sync", body);
+      // Changed on another device. Needed to sign in here again.
+      const next = await exclusive(async () => {
+        const now = await readAccount();
+        if (now?.userId !== userId || now.email === reply.email) return null;
+        const changed = { ...now, email: reply.email };
+        await updateAccount(changed);
+        return changed;
+      });
+      if (next) {
+        tell({ account: true });
+        setState((current) => ("account" in current ? { ...current, account: next } : current));
+      }
+      return reply;
+    };
+    const send: Parameters<typeof syncVault>[0]["send"] = async (body) => {
       try {
-        return await call("sync", request);
+        return await request(body);
       } catch (error) {
         const authKey = reauth.current;
         reauth.current = null;
@@ -470,7 +515,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         await call("sign-in", { email: (await readAccount())!.email, authKey }).catch(() => {
           throw error;
         });
-        return call("sync", request);
+        return request(body);
       }
     };
 
@@ -655,7 +700,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       },
       makeBackup: async () => {
         if (!account) throw new Error("Nobody is signed in.");
-        return writeBackup(account.lock, await exclusive(readRecords));
+        // The recovery key can have been changed on another device. Without internet, the old one opens the file.
+        const { lock } = await call("account", {}).catch(() => account);
+        return writeBackup(lock, await exclusive(readRecords));
       },
       noteBackup: (part) => {
         if (key) write(key, false, { save: [{ ...(backupInfo ?? BACKUP_INFO), ...part }] });

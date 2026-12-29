@@ -61,10 +61,10 @@ export function readNewPassword(form: FormData): string {
 }
 
 /** With `fixed`, for the account that is on this device. `initial` was typed before. */
-export function EmailField({ fixed, initial }: { fixed?: string; initial?: string }) {
+export function EmailField({ label = "Email", fixed, initial }: { label?: string; fixed?: string; initial?: string }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor="email">Email</Label>
+      <Label htmlFor="email">{label}</Label>
       <Input
         id="email"
         name="email"

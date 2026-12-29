@@ -46,7 +46,7 @@ export function VaultGate() {
   }
 
   return (
-    <EntryScreen>
+    <EntryScreen privacy={state.status === "signed-out" ? "new tab" : undefined}>
       {state.status === "unavailable" && (
         <Intro title="Your browser is blocking storage">
           Notes can&apos;t be opened in a private window or with storage turned off. Open {appName} in a normal window.

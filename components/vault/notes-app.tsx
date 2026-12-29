@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Lock, Plus, Search, X } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 import { LogoMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { AccountMenu } from "@/components/vault/account-menu";
 import { BackupBanner } from "@/components/vault/backup";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/vault/dialogs";
+import { noteActions } from "@/components/vault/note-actions";
 import { NoteCard } from "@/components/vault/note-card";
 import { NoteEditor } from "@/components/vault/note-editor";
 import { NoteGrid } from "@/components/vault/note-grid";
@@ -15,7 +16,9 @@ import { usePlaceActions } from "@/components/vault/place-actions";
 import { usePrivateLock } from "@/components/vault/private-door";
 import { CategoriesPage, FoldersPage, Message, PlaceHeader } from "@/components/vault/place-pages";
 import { ReminderBanner, useReminders } from "@/components/vault/reminders";
+import { FilterChips, SearchField } from "@/components/vault/search";
 import { SelectionBar, useSelection, useSelectionBox } from "@/components/vault/selection";
+import { focusedNote, ShortcutsDialog, stayOnNote, useShortcuts, walkNotes } from "@/components/vault/shortcuts";
 import { Sidebar } from "@/components/vault/sidebar";
 import { SyncBanner, SyncButton } from "@/components/vault/sync-status";
 import { TaskEditor } from "@/components/vault/task-editor";
@@ -28,11 +31,15 @@ import { useClock } from "@/components/vault/when";
 import { cn } from "@/lib/utils";
 import { isOnlyLinks, SHARE_MARK, sharedNote } from "@/lib/vault/links";
 import {
+  hasFilters,
   moveNote,
+  newId,
   newNote,
+  NO_FILTERS,
   notesIn,
   searchNotes,
   type Note,
+  type PageName,
   type VaultData,
   type View,
 } from "@/lib/vault/model";
@@ -48,6 +55,8 @@ export function NotesApp() {
   const lock = usePrivateLock();
   const { view: asked, noteId, taskId } = usePlace();
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   /** A new note, until its first words are saved */
   const [fresh, setFresh] = useState<Note | null>(null);
   const [freshTask, setFreshTask] = useState<Task | null>(null);
@@ -58,10 +67,14 @@ export function NotesApp() {
   const [day, setDay] = useState<string | null>(null);
   useReminders();
 
-  const inSchedule = query.trim() === "" && asked.name === "tasks" && tasksView === "schedule";
+  const searching = query.trim() !== "" || hasFilters(filters);
+  const stopSearch = () => {
+    setQuery("");
+    setFilters(NO_FILTERS);
+  };
+  const inSchedule = !searching && asked.name === "tasks" && tasksView === "schedule";
   const view = useMemo(() => existingView(data, asked), [data, asked]);
   const places = usePlaceActions(view);
-  const searching = query.trim() !== "";
   const place =
     view.name === "folder"
       ? data.folders.find((folder) => folder.id === view.id)
@@ -71,10 +84,10 @@ export function NotesApp() {
   const folder = !searching && place?.type === "folder" ? place : null;
 
   const notes = useMemo(
-    () => (searching ? searchNotes(data, query) : NO_NOTES.includes(view.name) ? [] : notesIn(data, view)),
-    [data, view, searching, query],
+    () => (searching ? searchNotes(data, query, filters) : NO_NOTES.includes(view.name) ? [] : notesIn(data, view)),
+    [data, view, searching, query, filters],
   );
-  const foundTasks = useMemo(() => (searching ? searchTasks(data, query) : []), [data, searching, query]);
+  const foundTasks = useMemo(() => (searching ? searchTasks(data, query, filters) : []), [data, searching, query, filters]);
   const selection = useSelection(notes, searching ? "search" : viewKey(view));
   const selectionBox = useSelectionBox(selection);
   const opened = noteId ? (data.notes.find((note) => note.id === noteId) ?? (fresh?.id === noteId ? fresh : null)) : null;
@@ -96,8 +109,8 @@ export function NotesApp() {
   );
 
   const categoryId = view.name === "category" ? view.id : null;
-  const addNote = () => {
-    const note = newNote(categoryId);
+  const addNote = (kind: Note["kind"] = "text") => {
+    const note: Note = { ...newNote(categoryId), kind, items: kind === "list" ? [{ id: newId(), text: "", done: false }] : [] };
     setFresh(note);
     openNote(note.id);
   };
@@ -145,12 +158,12 @@ export function NotesApp() {
 
   const add =
     folder || (!searching && view.name === "categories")
-      ? { label: "New category", run: () => places.addCategory(folder) }
+      ? { label: "New category", key: null, run: () => places.addCategory(folder) }
       : !searching && view.name === "folders"
-        ? { label: "New folder", run: places.addFolder }
+        ? { label: "New folder", key: null, run: places.addFolder }
         : !searching && view.name === "tasks"
-          ? { label: "New task", run: () => addTask() }
-          : { label: "New note", run: addNote };
+          ? { label: "New task", key: "T", run: () => addTask() }
+          : { label: "New note", key: "C", run: () => addNote() };
 
   const openedId = opened?.id;
   const clearSelection = selection.clear;
@@ -169,9 +182,51 @@ export function NotesApp() {
     [commit, clearSelection, openedId],
   );
 
+  const goToPage = (name: PageName) => {
+    stopSearch();
+    if (view.name !== name) goTo({ name });
+  };
+  /** With the selected notes, or the one the keyboard is on. */
+  const withNotes = (act: (actions: ReturnType<typeof noteActions>, picked: Note[]) => void) => () => {
+    const id = focusedNote();
+    const picked = selection.active ? selection.selected : notes.filter((note) => note.id === id);
+    if (picked.length === 0 || view.name === "trash") return false;
+    stayOnNote();
+    act(noteActions(picked, commit), picked);
+    selection.clear();
+  };
+  useShortcuts({
+    c: () => addNote(),
+    l: () => addNote("list"),
+    t: () => addTask(),
+    p: lock.run,
+    "?": () => setShowShortcuts(true),
+    "1": () => goToPage("all"),
+    "2": () => goToPage("tasks"),
+    "3": () => goToPage("folders"),
+    "4": () => goToPage("categories"),
+    "5": () => goToPage("archive"),
+    "6": () => goToPage("trash"),
+    j: () => walkNotes(1),
+    k: () => walkNotes(-1),
+    x: () => {
+      const id = focusedNote();
+      if (!id) return false;
+      selection.toggle(id);
+    },
+    "ctrl+a": () => {
+      if (notes.length === 0) return false;
+      selection.set(new Set(notes.map((note) => note.id)));
+    },
+    f: withNotes((actions) => actions.togglePin()),
+    e: withNotes((actions, picked) => (picked.every((note) => note.archived) ? actions.unarchive() : actions.archive())),
+    delete: withNotes((actions) => actions.trash()),
+    "#": withNotes((actions) => actions.trash()),
+  });
+
   return (
     <div className="flex flex-1 overflow-x-clip">
-      <Sidebar current={view} />
+      <Sidebar current={view} onGo={stopSearch} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 border-b bg-background px-4 sm:px-6 md:h-16">
@@ -194,14 +249,9 @@ export function NotesApp() {
               ) : (
                 <LogoMark className="mr-2 md:hidden" />
               )}
-              <SearchField value={query} onChange={setQuery} />
+              <SearchField value={query} onChange={setQuery} filters={filters} onFilters={setFilters} />
               <SyncButton />
-              <AccountMenu
-                onGo={(name) => {
-                  setQuery("");
-                  if (view.name !== name) goTo({ name });
-                }}
-              />
+              <AccountMenu onGo={goToPage} onShortcuts={() => setShowShortcuts(true)} />
             </>
           )}
         </header>
@@ -218,6 +268,7 @@ export function NotesApp() {
               {foundTasks.length > 0 && (foundTasks.length === 1 ? ", 1 task" : `, ${foundTasks.length} tasks`)}
             </p>
           )}
+          <FilterChips filters={filters} onFilters={setFilters} />
           {!searching && place && <PlaceHeader place={place} places={places} />}
           {!searching && view.name === "trash" && notes.length > 0 && (
             <Button variant="outline" size="lg" onClick={() => askDeleteForever(notes.map((note) => note.id))} className="mb-4 self-end">
@@ -270,7 +321,7 @@ export function NotesApp() {
         <Button
           onClick={add.run}
           aria-label={add.label}
-          title={add.label}
+          title={add.key ? `${add.label} (${add.key})` : add.label}
           className={cn("fixed right-8 bottom-8 z-20 size-14 rounded-2xl bg-brand text-white shadow-lg hover:bg-brand hover:brightness-110 max-md:hidden", inSchedule && "hidden")}
         >
           <Plus className="size-6" />
@@ -280,12 +331,13 @@ export function NotesApp() {
         view={view}
         // In the schedule, a new task is for the day that is open.
         add={inSchedule ? { ...add, run: () => addTask(day ?? today) } : add}
-        onGo={() => setQuery("")}
+        onGo={stopSearch}
       />
 
       {opened && <NoteEditor key={opened.id} note={opened} onDeleteForever={() => askDeleteForever([opened.id])} />}
       {openedTask && <TaskEditor key={openedTask.id} task={openedTask} />}
       {places.dialogs}
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       {confirming && <ConfirmDialog request={confirming} onClose={() => setConfirming(null)} />}
     </div>
   );
@@ -298,67 +350,10 @@ function existingView(data: VaultData, view: View): View {
   return view;
 }
 
-const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
-
-function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const clear = () => {
-    onChange("");
-    input.current?.blur();
-  };
-
-  // Ctrl+K (or Cmd+K) from anywhere
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      if (document.querySelector(':is([role="dialog"], [role="alertdialog"])[data-open]')) return;
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  return (
-    <div data-slide className="min-w-0 flex-1 md:mr-1">
-      <div className="group/search relative md:max-w-xl">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          ref={input}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => event.key === "Escape" && clear()}
-          placeholder="Search"
-          aria-label="Search notes and tasks"
-          autoComplete="off"
-          enterKeyHint="search"
-          className="h-10 w-full rounded-lg border border-input bg-card pr-10 pl-9 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-        />
-        {value ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={clear}
-            aria-label="Clear the search"
-            className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground active:-translate-y-1/2!"
-          >
-            <X />
-          </Button>
-        ) : (
-          <kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border px-1.5 py-0.5 font-sans text-xs text-muted-foreground group-focus-within/search:hidden max-md:hidden">
-            {isMac() ? "⌘ K" : "Ctrl K"}
-          </kbd>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function EmptyMessage({ view, searching }: { view: View; searching: boolean }) {
   const sync = useSyncState();
   if (sync.status === "first") return <Message>Getting your notes.</Message>;
-  if (searching) return <Message>Nothing matches. Try fewer or different words.</Message>;
+  if (searching) return <Message>Nothing matches. Try other words or fewer filters.</Message>;
   if (view.name === "archive") return <Message>Archived notes appear here.</Message>;
   if (view.name === "trash") return <Message>The trash is empty.</Message>;
   return <Message>No notes yet. Use the plus button to write one.</Message>;

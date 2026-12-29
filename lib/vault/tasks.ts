@@ -3,7 +3,8 @@
  * "2026-12-25" and a time as "17:30", without a time zone: "tomorrow at 9" stays that when traveling.
  */
 
-import { newId, type Change, type PlaceColor, type VaultData } from "./model.ts";
+import { findLinks } from "./links.ts";
+import { hasFilters, newId, NO_FILTERS, type Change, type PlaceColor, type VaultData } from "./model.ts";
 
 export type Repeat = "day" | "week" | "month";
 export type Task = {
@@ -178,12 +179,17 @@ export const tasksOn = (data: VaultData, day: string): DayTask[] =>
     .sort(({ task: a }, { task: b }) => compare(a.time ?? "", b.time ?? "") || byWhen({ ...a, date: day }, { ...b, date: day }));
 
 /** Tasks that contain every word, also by category. The done ones come last. */
-export function searchTasks(data: VaultData, query: string): Task[] {
+export function searchTasks(data: VaultData, query: string, filters = NO_FILTERS): Task[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+  if (words.length === 0 && !hasFilters(filters)) return [];
+  // Tasks have no note color, and their categories are not the ones of the notes.
+  if (filters.color || filters.place || (filters.kind && filters.kind !== "task")) return [];
   return data.tasks
     .filter((task) => {
-      const text = `${task.title}\n${task.details}\n${taskCategoryOf(data, task)?.name ?? ""}`.toLocaleLowerCase();
+      const content = `${task.title}\n${task.details}`;
+      if (filters.reminder && task.remind == null) return false;
+      if (filters.link && findLinks(content).length === 0) return false;
+      const text = `${content}\n${taskCategoryOf(data, task)?.name ?? ""}`.toLocaleLowerCase();
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => Number(a.doneAt !== null) - Number(b.doneAt !== null) || compare(a.date ?? "~", b.date ?? "~") || byWhen(a, b));

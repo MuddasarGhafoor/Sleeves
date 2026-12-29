@@ -5,3 +5,5 @@ export const appFullName = `${appName}: Private Notes`;
 export const appDescription = "Private notes with a place for everything: folders, categories and notes that only you can read.";
 /** After /app: opens the form for a new account instead of sign in. */
 export const NEW_ACCOUNT = "#new";
+/** Shown on the privacy page once there is one. */
+export const contactEmail: string | null = null;

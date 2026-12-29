@@ -52,7 +52,8 @@ import {
 export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteForever: () => void }) {
   const { data, commit } = useVault();
   const { draft, change, flush, forget } = useDraft(note);
-  const [focusItem, setFocusItem] = useState<string | null>(null);
+  // A new checklist starts in its first line.
+  const [focusItem, setFocusItem] = useState(note.kind === "list" && isEmptyNote(note) ? (note.items[0]?.id ?? null) : null);
   const [formatting, setFormatting] = useState(false);
   /** The note's window: menus stay inside it */
   const [frame, setFrame] = useState<HTMLElement | null>(null);

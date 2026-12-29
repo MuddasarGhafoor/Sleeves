@@ -14,6 +14,7 @@ import {
   noteLinks,
   notesIn,
   noteText,
+  NO_FILTERS,
   pageOf,
   restoreNote,
   searchNotes,
@@ -24,6 +25,7 @@ import {
   type Category,
   type Folder,
   type Note,
+  type SearchFilters,
   type VaultData,
 } from "./model.ts";
 import { fromEditor, richToText, textToRich, type RichNode } from "./rich.ts";
@@ -194,4 +196,30 @@ test("a folder or category belongs to the page that lists it", () => {
   assert.equal(pageOf(data, { name: "category", id: "tech" }), "folders");
   assert.equal(pageOf(data, { name: "category", id: "hooks" }), "categories");
   assert.equal(pageOf(data, { name: "trash" }), "trash");
+});
+
+test("search filters work with and without words", () => {
+  const folder = { type: "folder" as const, id: "links", name: "Links", createdAt: 1 };
+  const funny = { type: "category" as const, id: "funny", name: "Funny", folderId: "links", createdAt: 1 };
+  const own = { type: "category" as const, id: "intro", name: "Introductions", folderId: null, createdAt: 1 };
+  const reel = { ...newNote("funny", 1), id: "reel", body: "Cat reel https://example.com/cat", color: "blue" as const };
+  const list = { ...newNote("intro", 2), id: "list", kind: "list" as const, items: [{ id: "1", text: "GitHub", done: false }] };
+  const call = { ...newNote(null, 3), id: "call", title: "Call the bank", reminder: { date: "2027-01-01", time: "09:00" } };
+  const old = { ...newNote("funny", 4), id: "old", body: "https://example.com", trashedAt: 5 };
+  const data = groupItems([folder, funny, own, reel, list, call, old]);
+  const find = (part: Partial<SearchFilters>, words = "") => ids(searchNotes(data, words, { ...NO_FILTERS, ...part }));
+
+  assert.deepEqual(find({}), []);
+  assert.deepEqual(find({ link: true }), ["reel"]);
+  assert.deepEqual(find({ reminder: true }), ["call"]);
+  assert.deepEqual(find({ kind: "list" }), ["list"]);
+  assert.deepEqual(find({ kind: "text" }).sort(), ["call", "reel"]);
+  assert.deepEqual(find({ kind: "task" }), []);
+  assert.deepEqual(find({ color: "blue" }), ["reel"]);
+  // A folder means everything in it.
+  assert.deepEqual(find({ place: "links" }), ["reel"]);
+  assert.deepEqual(find({ place: "intro" }), ["list"]);
+  assert.deepEqual(find({ link: true, color: "red" }), []);
+  assert.deepEqual(find({ link: true }, "cat"), ["reel"]);
+  assert.deepEqual(find({ link: true }, "dog"), []);
 });

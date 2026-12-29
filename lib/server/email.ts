@@ -72,12 +72,13 @@ async function gmail(user: string, pass: string) {
   });
 }
 
-export const sendCodeEmail = (to: string, code: string) =>
+/** `purpose`: "finish making your account" */
+export const sendCodeEmail = (to: string, code: string, purpose: string) =>
   sendEmail({
     to,
     code,
     subject: `${code} is your ${appName} code`,
-    lines: ["Type this code to finish making your account. It works for 15 minutes.", "If this wasn't you, ignore this email."],
+    lines: [`Type this code to ${purpose}. It works for 15 minutes.`, "If this wasn't you, ignore this email."],
   });
 
 export const sendAccountExistsEmail = (to: string) =>
@@ -85,7 +86,18 @@ export const sendAccountExistsEmail = (to: string) =>
     to,
     subject: `You already have an account on ${appName}`,
     lines: [
-      `Someone tried to make an account on ${appName} with this email, but you already have one. Sign in instead, or use your recovery key if you forgot your password.`,
+      `Someone tried to use this email for an account on ${appName}, but it already has one. Sign in instead, or use your recovery key if you forgot your password.`,
       "If this wasn't you, ignore this email. Nothing changed.",
+    ],
+  });
+
+/** To the old address */
+export const sendEmailChangedEmail = (to: string) =>
+  sendEmail({
+    to,
+    subject: `The email of your ${appName} account was changed`,
+    lines: [
+      `Your ${appName} account has a new email address now. Sign in with that one from now on. Your notes and password are the same.`,
+      `If this wasn't you, someone knows your password. Open ${appName} on a device where you're still signed in, change your password there and then change the email back.`,
     ],
   });

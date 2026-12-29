@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, CircleUser, Grid3x3, HardDriveDownload, Import, KeyRound, LogOut, Moon, Sun, Trash2 } from "lucide-react";
+import { Archive, CircleUser, HardDriveDownload, Import, Info, Keyboard, LogOut, Moon, ShieldCheck, Sun, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/theme-toggle";
-import { DeleteAccountDialog, PasswordDialog, PinDialog, SignOutDialog } from "@/components/vault/account-dialogs";
+import { SecurityDialog, SignOutDialog } from "@/components/vault/account-dialogs";
 import { BackupDialog } from "@/components/vault/backup-dialog";
 import { PAGE_COLORS, PaintedIcon } from "@/components/vault/colors";
 import { KeepDialog } from "@/components/vault/keep-dialog";
@@ -20,22 +20,20 @@ import { SyncText } from "@/components/vault/sync-status";
 import { useVaultState } from "@/components/vault/vault-provider";
 
 const dialogs = {
-  pin: PinDialog,
-  password: PasswordDialog,
+  security: SecurityDialog,
   backup: BackupDialog,
   keep: KeepDialog,
   "sign-out": SignOutDialog,
-  delete: DeleteAccountDialog,
 };
 
 /** In the top bar. On phones also the way to the archive and the trash, which have no place in the bottom bar. */
-export function AccountMenu({ onGo }: { onGo: (page: "archive" | "trash") => void }) {
+export function AccountMenu({ onGo, onShortcuts }: { onGo: (page: "archive" | "trash") => void; onShortcuts: () => void }) {
   const state = useVaultState();
   const lock = usePrivateLock();
   const { theme, toggle } = useTheme();
   const [open, setOpen] = useState<keyof typeof dialogs | null>(null);
   if (state.status !== "open") return null;
-  const { email, pin } = state.account;
+  const { email } = state.account;
   const Dialog = open && dialogs[open];
 
   const items = (
@@ -61,16 +59,9 @@ export function AccountMenu({ onGo }: { onGo: (page: "archive" | "trash") => voi
         <lock.Icon /> {lock.label}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      {/* The first PIN is chosen when the private notes are opened. */}
-      {pin && (
-        <DropdownMenuItem onClick={() => setOpen("pin")}>
-          <Grid3x3 /> Change PIN
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuItem onClick={() => setOpen("password")}>
-        <KeyRound /> Change password
+      <DropdownMenuItem onClick={() => setOpen("security")}>
+        <ShieldCheck /> Account and security
       </DropdownMenuItem>
-      <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => setOpen("backup")}>
         <HardDriveDownload /> Backups
       </DropdownMenuItem>
@@ -78,11 +69,15 @@ export function AccountMenu({ onGo }: { onGo: (page: "archive" | "trash") => voi
         <Import /> Import from Google Keep
       </DropdownMenuItem>
       <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onShortcuts} className="max-md:hidden">
+        <Keyboard /> Keyboard shortcuts
+      </DropdownMenuItem>
+      <DropdownMenuItem render={<a href="/privacy" target="_blank" />}>
+        <Info /> Privacy
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => setOpen("sign-out")}>
         <LogOut /> Sign out
-      </DropdownMenuItem>
-      <DropdownMenuItem variant="destructive" onClick={() => setOpen("delete")}>
-        <Trash2 /> Delete account
       </DropdownMenuItem>
     </>
   );

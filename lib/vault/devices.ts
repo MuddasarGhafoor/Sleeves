@@ -1,0 +1,25 @@
+/** Turns what a browser says about itself into words: "Chrome on Windows". The first match counts. */
+
+const BROWSERS: [RegExp, string][] = [
+  [/Edg(e|A|iOS)?\//, "Edge"],
+  [/OPR\/|Opera/, "Opera"],
+  [/SamsungBrowser\//, "Samsung Internet"],
+  [/Firefox\/|FxiOS\//, "Firefox"],
+  [/Chrome\/|CriOS\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+const SYSTEMS: [RegExp, string, "phone" | "computer"][] = [
+  [/iPhone/, "iPhone", "phone"],
+  [/iPad/, "iPad", "phone"],
+  [/Android/, "Android", "phone"],
+  [/Windows/, "Windows", "computer"],
+  [/CrOS/, "Chromebook", "computer"],
+  [/Macintosh|Mac OS X/, "Mac", "computer"],
+  [/Linux/, "Linux", "computer"],
+];
+
+export function describeDevice(agent: string): { name: string; kind: "phone" | "computer" } {
+  const browser = BROWSERS.find(([pattern]) => pattern.test(agent))?.[1];
+  const [, system, kind] = SYSTEMS.find(([pattern]) => pattern.test(agent)) ?? [null, null, "computer" as const];
+  return { name: browser && system ? `${browser} on ${system}` : (browser ?? system ?? "Unknown device"), kind };
+}

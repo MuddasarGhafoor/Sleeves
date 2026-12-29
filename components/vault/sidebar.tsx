@@ -10,7 +10,7 @@ import { goTo } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
 import { appName } from "@/lib/site";
 import { cn } from "@/lib/utils";
-import { categoriesIn, notesIn, pageOf, type NoteColor, type View } from "@/lib/vault/model";
+import { categoriesIn, notesIn, pageOf, type NoteColor, type PageName, type View } from "@/lib/vault/model";
 import { openTasks } from "@/lib/vault/tasks";
 
 const STORAGE_KEY = "sidebar";
@@ -24,7 +24,7 @@ function savedCollapsed() {
 }
 
 /** Laptops and tablets. Only shown once the notes are open, so it never renders on the server. */
-export function Sidebar({ current }: { current: View }) {
+export function Sidebar({ current, onGo }: { current: View; onGo: () => void }) {
   const { data } = useVault();
   const [collapsed, setCollapsed] = useState(savedCollapsed);
 
@@ -39,8 +39,12 @@ export function Sidebar({ current }: { current: View }) {
 
   // Inside a folder or category, the page it was opened from stays marked.
   const page = pageOf(data, current);
+  const go = (name: PageName) => {
+    onGo();
+    if (current.name !== name) goTo({ name });
+  };
   const row = (label: string, icon: LucideIcon, name: typeof page, count: number) => (
-    <Row icon={icon} color={PAGE_COLORS[name]} label={label} count={count} isCurrent={page === name} collapsed={collapsed} onClick={() => goTo({ name })} />
+    <Row icon={icon} color={PAGE_COLORS[name]} label={label} count={count} isCurrent={page === name} collapsed={collapsed} onClick={() => go(name)} />
   );
 
   return (

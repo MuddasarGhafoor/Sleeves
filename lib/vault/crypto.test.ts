@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import {
-  addPrivate,
+  renewRecovery,
   changePassword,
   createPin,
   createVault,
@@ -153,7 +153,7 @@ test("an account from before private notes gets a private key and a new recovery
   // A new password works before that too.
   assert.equal((await changePassword(old, { password: PASSWORD }, "a brand new password")).lock.private, undefined);
   const { wrappingKey } = await passwordKeys(PASSWORD, old);
-  const added = await addPrivate(old, { wrappingKey });
+  const added = await renewRecovery(old, { wrappingKey });
   for (const secret of [{ password: PASSWORD }, { recoveryKey: added.recoveryKey }]) {
     assert.deepEqual(await unlockRecord((await unlockVault(added.lock, secret)).key, "n1", sealed), note);
     assert.deepEqual((await hidden(added.lock, secret)).raw, added.key.raw);
@@ -174,4 +174,21 @@ test("a PIN opens the private key, only with the server's half and the key of th
   // The server has `secret` and the locked PIN, but not the vault key.
   await assert.rejects(unlockWithPin((await createVault(PASSWORD)).key, pin.lock, pin.secret));
   await assert.rejects(createPin(vault.key, raw, "48a1"), /Not a PIN/);
+});
+
+test("a new recovery key replaces the old one and opens the same notes", async () => {
+  const { wrappingKey } = await passwordKeys(PASSWORD, vault.lock);
+  const renewed = await renewRecovery(vault.lock, { wrappingKey });
+  assert.notEqual(renewed.recoveryKey, vault.recoveryKey);
+  for (const secret of [{ password: PASSWORD }, { recoveryKey: renewed.recoveryKey }]) {
+    assert.deepEqual((await unlockVault(renewed.lock, secret)).raw, vault.raw);
+    assert.deepEqual((await hidden(renewed.lock, secret)).raw, (await hidden(vault.lock, { password: PASSWORD })).raw);
+  }
+  await assert.rejects(unlockVault(renewed.lock, { recoveryKey: vault.recoveryKey }), WrongSecretError);
+  // Everything for the password is untouched: the server checks this.
+  assert.equal(renewed.lock.byPassword, vault.lock.byPassword);
+  assert.equal(renewed.lock.private.byPassword, vault.lock.private!.byPassword);
+  // Changing the password afterwards keeps the new recovery key working.
+  const { lock } = await changePassword(renewed.lock, { password: PASSWORD }, "a brand new password");
+  assert.deepEqual((await unlockVault(lock, { recoveryKey: renewed.recoveryKey })).raw, vault.raw);
 });

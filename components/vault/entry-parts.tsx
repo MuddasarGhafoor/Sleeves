@@ -131,7 +131,8 @@ export function SaveRecoveryKey({
   onSaved,
 }: {
   recoveryKey: string;
-  title?: string;
+  /** null where the window has its own */
+  title?: string | null;
   text?: string;
   onSaved: () => void | Promise<void>;
 }) {
@@ -153,7 +154,7 @@ export function SaveRecoveryKey({
 
   return (
     <>
-      <Intro title={title}>{text}</Intro>
+      {title && <Intro title={title}>{text}</Intro>}
       <div className="space-y-4">
         <p data-testid="recovery-key" className="grid grid-cols-4 gap-x-2 gap-y-3 rounded-xl border bg-card px-3 py-5 text-center font-mono text-lg sm:bg-background">
           {recoveryKey.split("-").map((group, index) => (

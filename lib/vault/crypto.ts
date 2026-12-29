@@ -270,15 +270,15 @@ export async function createVault(password: string) {
 }
 
 /**
- * For accounts from before private notes: adds the private key. The recovery key has to open it
- * too, and nobody has that at hand, so a new recovery key replaces the old one.
+ * A new recovery key in place of the old one. Accounts from before private notes also get their
+ * private key here: the recovery key has to open it too, and nobody has the old one at hand.
  */
-export async function addPrivate(lock: VaultLock, secret: { wrappingKey: CryptoKey }) {
+export async function renewRecovery(lock: VaultLock, secret: { wrappingKey: CryptoKey }) {
   const vault = await unlockVault(lock, secret);
-  const key = await vaultKey(randomBytes(32));
+  const key = lock.private ? await unlockPrivate(lock, secret) : await vaultKey(randomBytes(32));
   const { recoveryKey, recoveryProof: proof, byRecovery, privateByRecovery } = await newRecoveryKey(vault.raw, key.raw);
-  const byPassword = await seal(secret.wrappingKey, key.raw, PRIVATE_BY_PASSWORD);
-  const next: VaultLock = { ...lock, byRecovery, private: { byPassword, byRecovery: privateByRecovery } };
+  const byPassword = lock.private?.byPassword ?? (await seal(secret.wrappingKey, key.raw, PRIVATE_BY_PASSWORD));
+  const next = { ...lock, byRecovery, private: { byPassword, byRecovery: privateByRecovery } };
   return { key, lock: next, recoveryKey, recoveryProof: proof };
 }
 

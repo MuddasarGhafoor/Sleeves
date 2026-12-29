@@ -6,6 +6,7 @@ const base64url = z.string().regex(/^[A-Za-z0-9_-]+$/);
 /** 32 bytes made from the password or recovery key. The secret itself is never sent. */
 const key = base64url.length(43);
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Check the email address."));
+const code = z.string().regex(/^\d{6}$/, "The code has 6 digits.");
 
 /** The longest locked note: about 200,000 letters. */
 export const MAX_SEALED = 400_000;
@@ -33,7 +34,7 @@ const pin = z.object({ id: z.uuid(), sealed: sealed.max(600) });
 
 export const requests = {
   "send-code": z.object({ email }),
-  "sign-up": z.object({ email, code: z.string().regex(/^\d{6}$/, "The code has 6 digits."), authKey: key, recoveryProof: key, lock: lockSchema }),
+  "sign-up": z.object({ email, code, authKey: key, recoveryProof: key, lock: lockSchema }),
   prelogin: z.object({ email }),
   "sign-in": z.object({ email, authKey: key }),
   "sign-out": z.object({}),
@@ -41,9 +42,15 @@ export const requests = {
   "recover-finish": z.object({ email, recoveryProof: key, authKey: key, lock: lockSchema }),
   "change-password": z.object({ authKey: key, newAuthKey: key, lock: lockSchema }),
   "delete-account": z.object({ authKey: key }),
-  /** For accounts from before private notes: the private key and a new recovery key. */
-  "add-private": z.object({ authKey: key, recoveryProof: key, lock: lockSchema.required({ private: true }) }),
+  /** Accounts from before private notes also get their private key with this. */
+  "new-recovery": z.object({ authKey: key, recoveryProof: key, lock: lockSchema.required({ private: true }) }),
   account: z.object({}),
+  /** Sends a code to the new address. */
+  "email-code": z.object({ email, authKey: key }),
+  "change-email": z.object({ email, code }),
+  devices: z.object({}),
+  /** Without `id`: every device but this one */
+  "sign-out-device": z.object({ id: z.string().max(100).optional() }),
   "set-pin": pin.extend({ proof: key, secret: key }),
   "check-pin": z.object({ id: z.uuid(), proof: key }),
   /** The only request with something readable from a note in it: a link, sent when someone asks for its title. */
@@ -76,6 +83,8 @@ export type Lock = z.infer<typeof lockSchema>;
 
 type Pin = z.infer<typeof pin>;
 
+/** A signed-in device. `browser` is what its browser says about itself. */
+export type Device = { id: string; browser: string; usedAt: number; current: boolean };
 export type SignedIn = { userId: string; email: string; lock: Lock; pin: Pin | null };
 export type SyncReply = {
   /** Changes that were saved, with their new revision. The others were made to an older version. */
@@ -98,7 +107,11 @@ export type Replies = {
   "recover-finish": SignedIn;
   "change-password": null;
   "delete-account": null;
-  "add-private": null;
+  "new-recovery": null;
+  "email-code": null;
+  "change-email": null;
+  devices: Device[];
+  "sign-out-device": null;
   account: { lock: Lock; pin: Pin | null };
   "set-pin": null;
   /**
@@ -110,5 +123,6 @@ export type Replies = {
   "add-device": null;
   "push-key": { key: string };
   snooze: null;
-  sync: SyncReply;
+  /** `email`: it can have been changed on another device. */
+  sync: SyncReply & { email: string };
 };

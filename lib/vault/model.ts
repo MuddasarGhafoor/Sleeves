@@ -190,15 +190,38 @@ const byPinnedThenOrder = (a: Note, b: Note) =>
   Number(b.pinned) - Number(a.pinned) || orderOf(b) - orderOf(a) || (a.id < b.id ? -1 : 1);
 const byTrashed = (a: Note, b: Note) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0);
 
-/** Finds notes that contain every word, also by category or folder name. Includes the archive, not the trash. */
-export function searchNotes(data: VaultData, query: string): Note[] {
+export type SearchFilters = {
+  kind: "text" | "list" | "task" | null;
+  link: boolean;
+  reminder: boolean;
+  color: NoteColor | null;
+  /** The id of a folder or category. A folder means everything in it. */
+  place: string | null;
+};
+export const NO_FILTERS: SearchFilters = { kind: null, link: false, reminder: false, color: null, place: null };
+export const hasFilters = (filters: SearchFilters) => !equal(filters, NO_FILTERS);
+
+function passes(filters: SearchFilters, note: Note, category: Category | null): boolean {
+  if (filters.kind && filters.kind !== note.kind) return false;
+  if (filters.link && noteLinks(note).length === 0) return false;
+  if (filters.reminder && !note.reminder) return false;
+  if (filters.color && filters.color !== note.color) return false;
+  return !filters.place || filters.place === category?.id || filters.place === category?.folderId;
+}
+
+/**
+ * Finds notes that contain every word, also by category or folder name. Includes the archive, not
+ * the trash. Filters work with and without words.
+ */
+export function searchNotes(data: VaultData, query: string, filters = NO_FILTERS): Note[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+  if (words.length === 0 && !hasFilters(filters)) return [];
   const folders = new Map(data.folders.map((folder) => [folder.id, folder.name]));
   return data.notes
     .filter((note) => {
       if (note.trashedAt !== null) return false;
       const category = categoryOf(data, note);
+      if (!passes(filters, note, category)) return false;
       const folder = category?.folderId ? folders.get(category.folderId) : "";
       const text = [note.title, noteText(note), ...noteLinks(note).map((link) => link.title), category?.name, folder].join("\n").toLocaleLowerCase();
       return words.every((word) => text.includes(word));

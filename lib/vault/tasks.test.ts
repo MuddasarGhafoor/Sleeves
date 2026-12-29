@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyChange, groupItems, mergeVersions } from "./model.ts";
+import { applyChange, groupItems, mergeVersions, NO_FILTERS } from "./model.ts";
 import {
   addDays,
   addMonths,
@@ -155,4 +155,17 @@ test("the schedule shows repeating tasks on every day they come", () => {
   assert.deepEqual(on("2026-12-31"), ["rent+", "daily+"]);
   assert.deepEqual(on("2027-02-28"), ["rent+", "daily+"], "the last day of a short month");
   assert.deepEqual(on("2027-03-28"), ["daily+"]);
+});
+
+test("search filters for tasks", () => {
+  const bank = { ...newTask({ title: "Call the bank", date: "2027-01-01" }), remind: 10 };
+  const read = newTask({ title: "Read", details: "https://example.com" });
+  const data = groupItems([bank, read]);
+  const find = (part: object, words = "") => searchTasks(data, words, { ...NO_FILTERS, ...part }).map((task) => task.title);
+  assert.deepEqual(find({ kind: "task" }).sort(), ["Call the bank", "Read"]);
+  assert.deepEqual(find({ reminder: true }), ["Call the bank"]);
+  assert.deepEqual(find({ link: true }), ["Read"]);
+  assert.deepEqual(find({ kind: "text" }), []);
+  assert.deepEqual(find({ color: "blue" }), []);
+  assert.deepEqual(find({ reminder: true }, "read"), []);
 });

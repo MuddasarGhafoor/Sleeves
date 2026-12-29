@@ -2,13 +2,13 @@ import "server-only";
 import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 import { auth, requireSession } from "@/lib/server/auth";
-import { sendAccountExistsEmail, sendCodeEmail } from "@/lib/server/email";
+import { sendAccountExistsEmail, sendCodeEmail, sendEmailChangedEmail } from "@/lib/server/email";
 import { PublicError } from "@/lib/server/errors";
 import { clearConfirmTries, clearSignInTries, enforceLimits, limits } from "@/lib/server/limits";
 import { prisma } from "@/lib/server/prisma";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { KDF } from "@/lib/vault/kdf";
-import type { Lock, RequestOf, SignedIn } from "@/lib/vault/protocol";
+import type { Device, Lock, RequestOf, SignedIn } from "@/lib/vault/protocol";
 
 const CODE_MINUTES = 15;
 
@@ -26,7 +26,9 @@ async function clientIp() {
   return list.get("x-real-ip") ?? list.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
 }
 
-const codeFor = (email: string) => `sign-up:${email}`;
+/** What a code is for */
+const forSignUp = (email: string) => `sign-up:${email}`;
+const forNewEmail = (userId: string, email: string) => `email:${userId}:${email}`;
 
 // --- Making an account ------------------------------------------------------------------------
 
@@ -35,24 +37,27 @@ const codeFor = (email: string) => `sign-up:${email}`;
  * answer is the same when the email already has an account; only its owner is told, by email.
  */
 export async function sendCode({ email }: RequestOf<"send-code">) {
+  await sendCodeTo(email, forSignUp(email), "finish making your account");
+  return null;
+}
+
+async function sendCodeTo(email: string, identifier: string, purpose: string) {
   await enforceLimits(limits.sendCode(email, await clientIp()));
-  if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
-    await sendAccountExistsEmail(email);
-    return null;
-  }
+  if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) return sendAccountExistsEmail(email);
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   await prisma.$transaction([
-    prisma.verification.deleteMany({ where: { OR: [{ identifier: codeFor(email) }, { expiresAt: { lt: new Date() } }] } }),
+    prisma.verification.deleteMany({ where: { OR: [{ identifier }, { expiresAt: { lt: new Date() } }] } }),
     prisma.verification.create({
-      data: {
-        identifier: codeFor(email),
-        value: sign(`${email}:${code}`),
-        expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
-      },
+      data: { identifier, value: sign(`${email}:${code}`), expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000) },
     }),
   ]);
-  await sendCodeEmail(email, code);
-  return null;
+  await sendCodeEmail(email, code, purpose);
+}
+
+/** Deleting it is also the check, so a code works once. */
+async function spendCode(tx: Prisma.TransactionClient, identifier: string, email: string, code: string) {
+  const used = await tx.verification.deleteMany({ where: { identifier, value: sign(`${email}:${code}`), expiresAt: { gt: new Date() } } });
+  if (used.count === 0) throw new PublicError(400, "That code isn't right, or it's too old.");
 }
 
 export async function signUp({ email, code, authKey, recoveryProof, lock }: RequestOf<"sign-up">) {
@@ -60,11 +65,7 @@ export async function signUp({ email, code, authKey, recoveryProof, lock }: Requ
   const password = await (await auth.$context).password.hash(authKey);
 
   await prisma.$transaction(async (tx) => {
-    // Deleting it is also the check, so a code works once.
-    const used = await tx.verification.deleteMany({
-      where: { identifier: codeFor(email), value: sign(`${email}:${code}`), expiresAt: { gt: new Date() } },
-    });
-    if (used.count === 0) throw new PublicError(400, "That code isn't right, or it's too old.");
+    await spendCode(tx, forSignUp(email), email, code);
     const id = randomUUID();
     await tx.user.create({
       data: {
@@ -184,15 +185,59 @@ export async function changePassword({ authKey, newAuthKey, lock }: RequestOf<"c
   return null;
 }
 
-/** For accounts from before private notes. The old recovery key stops working. */
-export async function addPrivate({ authKey, recoveryProof, lock }: RequestOf<"add-private">) {
+/** The old recovery key stops working. */
+export async function newRecovery({ authKey, recoveryProof, lock }: RequestOf<"new-recovery">) {
   const { userId } = await confirmPassword(authKey);
   await prisma.$transaction(async (tx) => {
     const now = await lockForUpdate(tx, userId);
-    // Never replace a private key: the private notes would be lost.
-    if (now.private || now.byPassword !== lock.byPassword) throw outdated();
+    // Only the parts for the recovery key may change: another key here would lose the notes.
+    if (now.byPassword !== lock.byPassword || (now.private && now.private.byPassword !== lock.private.byPassword)) throw outdated();
     await tx.vault.update({ where: { userId }, data: { lock, recoveryHash: sha256(recoveryProof) } });
   });
+  return null;
+}
+
+/** The code goes to the new address, so nobody can take one that isn't theirs. */
+export async function emailCode({ email, authKey }: RequestOf<"email-code">) {
+  const { userId } = await confirmPassword(authKey);
+  await sendCodeTo(email, forNewEmail(userId, email), "use this email for your account");
+  return null;
+}
+
+export async function changeEmail({ email, code }: RequestOf<"change-email">) {
+  const { user } = await requireSession();
+  await enforceLimits(limits.signUp(email, await clientIp()));
+  await prisma
+    .$transaction(async (tx) => {
+      await spendCode(tx, forNewEmail(user.id, email), email, code);
+      await tx.user.update({ where: { id: user.id }, data: { email, name: email.split("@")[0] } });
+    })
+    .catch((error) => {
+      if (error?.code === "P2002") throw new PublicError(400, "That email already has an account.");
+      throw error;
+    });
+  // It is changed already, so a problem with this email changes nothing.
+  await sendEmailChangedEmail(user.email).catch(() => {});
+  return null;
+}
+
+/** Where someone is signed in, last used first */
+export async function devices(): Promise<Device[]> {
+  const { user, session } = await requireSession();
+  const list = await prisma.session.findMany({
+    where: { userId: user.id, expiresAt: { gt: new Date() } },
+    select: { id: true, userAgent: true, updatedAt: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  return list
+    .map(({ id, userAgent, updatedAt }) => ({ id, browser: userAgent ?? "", usedAt: updatedAt.getTime(), current: id === session.id }))
+    .sort((a, b) => Number(b.current) - Number(a.current));
+}
+
+/** The device hears about it at its next sync, locks its notes and asks for the password. */
+export async function signOutDevice({ id }: RequestOf<"sign-out-device">) {
+  const { user, session } = await requireSession();
+  await prisma.session.deleteMany({ where: { userId: user.id, id: { equals: id, not: session.id } } });
   return null;
 }
 
