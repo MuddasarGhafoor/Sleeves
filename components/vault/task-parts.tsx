@@ -1,11 +1,11 @@
 "use client";
 
-import { CalendarDays, Repeat2, Star, Tag } from "lucide-react";
+import { Bell, CalendarDays, Repeat2, Star, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PaintedIcon } from "@/components/vault/colors";
 import { useVault } from "@/components/vault/vault-provider";
-import { dayLabel, REPEATS, timeLabel, useClock } from "@/components/vault/when";
+import { dayLabel, REPEATS, timesLabel, useClock } from "@/components/vault/when";
 import { cn } from "@/lib/utils";
 import { finishTask, isLate, type Task, type TaskCategory } from "@/lib/vault/tasks";
 
@@ -75,13 +75,15 @@ export const CategoryLabel = ({ category }: { category: TaskCategory }) => (
 export function WhenLabel({ task, short = false }: { task: Task; short?: boolean }) {
   const { today, time } = useClock();
   if (!task.date) return null;
-  const words = [short ? null : dayLabel(task.date, today), task.time && timeLabel(task.time)].filter(Boolean).join(", ");
-  if (!words && !task.repeat) return null;
+  const words = [short ? null : dayLabel(task.date, today), task.time && timesLabel(task.time, task.endTime)].filter(Boolean).join(", ");
+  const reminds = typeof task.remind === "number" && task.doneAt === null;
+  if (!words && !task.repeat && !reminds) return null;
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5", isLate(task, today, time) && "text-destructive")}>
       {words && <CalendarDays className="size-3.5 shrink-0" />}
-      <span className="truncate">{words || REPEATS[task.repeat!]}</span>
+      {(words || task.repeat) && <span className="truncate">{words || REPEATS[task.repeat!]}</span>}
       {task.repeat && <Repeat2 aria-label={words ? REPEATS[task.repeat] : undefined} className="size-3.5 shrink-0" />}
+      {reminds && <Bell aria-label="Reminder on" className="size-3.5 shrink-0" />}
     </span>
   );
 }

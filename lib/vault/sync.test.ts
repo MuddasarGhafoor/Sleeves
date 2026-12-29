@@ -3,6 +3,7 @@ import { before, test } from "node:test";
 import { createVault, isPrivate, lockRecord, unlockRecord } from "./crypto.ts";
 import { applyChange, groupItems, mergeVersions, newNote, type Note, type VaultData, type VaultItem } from "./model.ts";
 import type { SyncReply } from "./protocol.ts";
+import { sealItem } from "./reminders.ts";
 import { saveLocally, syncVault, type LocalRecord, type RecordStore, type Update } from "./sync.ts";
 
 let key: CryptoKey;
@@ -77,7 +78,7 @@ function device(server: ReturnType<typeof fakeServer>) {
     titles: () => self.data.notes.map((note) => note.title).sort(),
     save: async (...items: VaultItem[]) => {
       self.data = applyChange(self.data, { save: items, remove: [] });
-      const sealed = await Promise.all(items.map(async (item) => ({ id: item.id, sealed: await lockRecord(key, item.id, item) })));
+      const sealed = await Promise.all(items.map((item) => sealItem(key, item, false)));
       await exclusive(() => saveLocally(store, sealed));
     },
     /** Saves in the private space, or moves there and back. */
@@ -365,4 +366,31 @@ test("a private note deleted on one device goes from the other, also while locke
   await laptop.sync();
   assert.equal(laptop.records.has(secret.id), false);
   assert.deepEqual(laptop.titles(), ["Hello"]);
+});
+
+test("the reminder goes along with its item, also after combining two versions", async () => {
+  const server = fakeServer();
+  const [phone, laptop] = [device(server), device(server)];
+  const sent: unknown[] = [];
+  const send: typeof server.send = async (request) => {
+    sent.push(...request.changes.map((change) => (change as { remind?: { at: number } | null }).remind?.at ?? null));
+    return server.send(request);
+  };
+  const first = note("Call the doctor", { reminder: { date: "2027-01-05", time: "09:00" } });
+  const at = (text: string) => new Date(text).getTime();
+
+  await phone.save(first);
+  await phone.sync(send);
+  await laptop.sync(send);
+  // The laptop changes the time, the phone the color: one note, with the new time.
+  await laptop.save({ ...first, reminder: { date: "2027-01-05", time: "11:00" } });
+  await phone.save({ ...first, color: "blue" });
+  await laptop.sync(send);
+  await phone.sync(send);
+  assert.equal(phone.note(first.id)!.color, "blue");
+  assert.deepEqual(sent, [at("2027-01-05T09:00"), at("2027-01-05T11:00"), at("2027-01-05T09:00"), at("2027-01-05T11:00")]);
+
+  await phone.save({ ...phone.note(first.id)!, reminder: null });
+  await phone.sync(send);
+  assert.equal(sent.at(-1), null);
 });

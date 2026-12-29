@@ -14,14 +14,17 @@ import { PhoneBar } from "@/components/vault/phone-bar";
 import { usePlaceActions } from "@/components/vault/place-actions";
 import { usePrivateLock } from "@/components/vault/private-door";
 import { CategoriesPage, FoldersPage, Message, PlaceHeader } from "@/components/vault/place-pages";
+import { ReminderBanner, useReminders } from "@/components/vault/reminders";
 import { SelectionBar, useSelection, useSelectionBox } from "@/components/vault/selection";
 import { Sidebar } from "@/components/vault/sidebar";
 import { SyncBanner, SyncButton } from "@/components/vault/sync-status";
 import { TaskEditor } from "@/components/vault/task-editor";
-import { TaskList, TasksPage } from "@/components/vault/tasks-page";
+import { TaskList } from "@/components/vault/task-list";
+import { TasksPage, useTasksView } from "@/components/vault/tasks-page";
 import { TestNotesBanner } from "@/components/vault/test-notes";
 import { closeNote, goTo, openNote, openTask, usePlace, viewKey } from "@/components/vault/use-place";
 import { useSyncState, useVault } from "@/components/vault/vault-provider";
+import { useClock } from "@/components/vault/when";
 import { cn } from "@/lib/utils";
 import { isOnlyLinks, SHARE_MARK, sharedNote } from "@/lib/vault/links";
 import {
@@ -49,7 +52,13 @@ export function NotesApp() {
   const [fresh, setFresh] = useState<Note | null>(null);
   const [freshTask, setFreshTask] = useState<Task | null>(null);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
+  const [tasksView, setTasksView] = useTasksView();
+  const { today } = useClock();
+  /** Picked in the schedule on a phone */
+  const [day, setDay] = useState<string | null>(null);
+  useReminders();
 
+  const inSchedule = query.trim() === "" && asked.name === "tasks" && tasksView === "schedule";
   const view = useMemo(() => existingView(data, asked), [data, asked]);
   const places = usePlaceActions(view);
   const searching = query.trim() !== "";
@@ -92,8 +101,8 @@ export function NotesApp() {
     setFresh(note);
     openNote(note.id);
   };
-  const addTask = () => {
-    const task = newTask();
+  const addTask = (date: string | null = null) => {
+    const task = newTask({ date });
     setFreshTask(task);
     openTask(task.id);
   };
@@ -140,7 +149,7 @@ export function NotesApp() {
       : !searching && view.name === "folders"
         ? { label: "New folder", run: places.addFolder }
         : !searching && view.name === "tasks"
-          ? { label: "New task", run: addTask }
+          ? { label: "New task", run: () => addTask() }
           : { label: "New note", run: addNote };
 
   const openedId = opened?.id;
@@ -197,10 +206,11 @@ export function NotesApp() {
           )}
         </header>
         <SyncBanner />
+        {!isPrivate && <ReminderBanner />}
         {!isPrivate && <BackupBanner />}
         {!isPrivate && <TestNotesBanner />}
 
-        <main onMouseDown={!searching && view.name === "tasks" ? undefined : selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">
+        <main onMouseDown={!searching && view.name === "tasks" ? undefined : selectionBox.onMouseDown} className={cn("flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6", inSchedule && "md:pb-6")}>
           <h1 className="sr-only">{searching ? "Search" : (place?.name ?? PAGE_NAMES[view.name as keyof typeof PAGE_NAMES])}</h1>
           {searching && (
             <p role="status" className="sr-only">
@@ -222,7 +232,7 @@ export function NotesApp() {
           )}
 
           {!searching && view.name === "tasks" ? (
-            <TasksPage />
+            <TasksPage view={tasksView} onView={setTasksView} day={day ?? today} onDay={setDay} onAdd={addTask} />
           ) : !searching && view.name === "folders" ? (
             <FoldersPage places={places} />
           ) : folder || (!searching && view.name === "categories") ? (
@@ -261,12 +271,17 @@ export function NotesApp() {
           onClick={add.run}
           aria-label={add.label}
           title={add.label}
-          className="fixed right-8 bottom-8 z-20 size-14 rounded-2xl bg-brand text-white shadow-lg hover:bg-brand hover:brightness-110 max-md:hidden"
+          className={cn("fixed right-8 bottom-8 z-20 size-14 rounded-2xl bg-brand text-white shadow-lg hover:bg-brand hover:brightness-110 max-md:hidden", inSchedule && "hidden")}
         >
           <Plus className="size-6" />
         </Button>
       )}
-      <PhoneBar view={view} add={add} onGo={() => setQuery("")} />
+      <PhoneBar
+        view={view}
+        // In the schedule, a new task is for the day that is open.
+        add={inSchedule ? { ...add, run: () => addTask(day ?? today) } : add}
+        onGo={() => setQuery("")}
+      />
 
       {opened && <NoteEditor key={opened.id} note={opened} onDeleteForever={() => askDeleteForever([opened.id])} />}
       {openedTask && <TaskEditor key={openedTask.id} task={openedTask} />}

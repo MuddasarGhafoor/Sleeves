@@ -219,7 +219,7 @@ export function BackupBanner() {
   );
 }
 
-const Banner = ({ text, children }: { text: string; children: React.ReactNode }) => (
+export const Banner = ({ text, children }: { text: string; children: React.ReactNode }) => (
   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted px-4 py-2 text-sm sm:px-6">
     <p className="min-w-0 flex-1 basis-52">{text}</p>
     <div className="ml-auto flex gap-2">{children}</div>

@@ -45,6 +45,8 @@ export type Note = {
   archived: boolean;
   /** When it was moved to the trash */
   trashedAt: number | null;
+  /** Day and time on the clock of the device, like a task (reminders.ts) */
+  reminder?: { date: string; time: string } | null;
   /** Place in the list: higher is further up. Set by dragging; until then it's when the note was made. */
   order?: number;
   /** Where an imported note came from, so it is not brought in twice */
@@ -261,7 +263,7 @@ export const expiredNotes = (data: VaultData, now = Date.now()) =>
 
 /** Fields that only make sense together: half of one text and half of another would be nonsense. */
 const TEXT_FIELDS = ["title", "kind", "body", "rich", "items"];
-const WHEN_FIELDS = ["date", "time", "repeat", "repeatFrom"];
+const WHEN_FIELDS = ["date", "time", "endTime", "remind", "repeat", "repeatFrom"];
 
 /** Things older versions of the app didn't save yet count as null. */
 const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -291,7 +293,8 @@ export function mergeVersions(
     if (!conflict) return { item: merged as Task };
     // The task keeps their words; ours become a task of their own.
     const { title, details } = theirs;
-    return { item: { ...(merged as Task), title, details }, copy: { ...ours, id: newId(), title: `${ours.title} (other version)`.trim() } };
+    // One reminder is enough.
+    return { item: { ...(merged as Task), title, details }, copy: { ...ours, id: newId(), remind: undefined, title: `${ours.title} (other version)`.trim() } };
   }
   if (ours.type !== "note" || theirs.type !== "note") return { item: merged as VaultItem };
 
@@ -302,7 +305,7 @@ export function mergeVersions(
   const item = merged as Note;
   const conflict = ourText && theirText && TEXT_FIELDS.some((field) => !equal(get(ours, field), get(theirs, field)));
   if (!conflict || isEmptyNote(ours)) return { item };
-  return { item, copy: { ...ours, id: newId(), title: `${ours.title} (other version)`.trim(), pinned: false } };
+  return { item, copy: { ...ours, id: newId(), reminder: undefined, title: `${ours.title} (other version)`.trim(), pinned: false } };
 }
 
 export function applyChange(data: VaultData, change: Change): VaultData {

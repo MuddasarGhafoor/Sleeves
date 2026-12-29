@@ -31,6 +31,7 @@ import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { useMoveSpace } from "@/components/vault/private-door";
+import { ReminderLabel } from "@/components/vault/reminders";
 import { RichText } from "@/components/vault/rich-text";
 import { openNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
@@ -117,9 +118,10 @@ export const NoteCard = memo(function NoteCard({ note, selected, selecting, onTo
         ) : (
           <p className="line-clamp-12 text-sm whitespace-pre-wrap wrap-anywhere">{note.body}</p>
         )}
+        {note.reminder && !inTrash && <ReminderLabel reminder={note.reminder} className={cn((hasText || note.title) && "mt-2.5")} />}
         {links.length > 0 && (
           // The free space below belongs to the note: a click there opens the note, not a link.
-          <div className={cn("mb-7", (hasText || note.title) && "mt-2.5")}>
+          <div className={cn("mb-7", (hasText || note.title || note.reminder) && "mt-2.5")}>
             <div data-no-drag className={cn("grid gap-1.5", selecting && "pointer-events-none")}>
               {links.slice(0, SHOWN_LINKS).map((link) => (
                 <LinkBox

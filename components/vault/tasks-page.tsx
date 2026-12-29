@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronRight, CircleDashed, Plus, TextAlignStart } from "lucide-react";
+import { useRef, useState } from "react";
+import { CalendarDays, ChevronRight, CircleDashed, List, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/vault/dialogs";
 import { Message } from "@/components/vault/place-pages";
+import { DaySchedule, MonthSchedule } from "@/components/vault/schedule";
 import { slideAlong } from "@/components/vault/slide";
 import { TaskCategoryMenu } from "@/components/vault/task-category-menu";
-import { CategoryLabel, DoneBox, StarButton, useTaskActions, WhenLabel } from "@/components/vault/task-parts";
-import { openTask } from "@/components/vault/use-place";
+import { TaskList } from "@/components/vault/task-list";
+import { CategoryLabel, useTaskActions, WhenLabel } from "@/components/vault/task-parts";
 import { useSyncState, useVault } from "@/components/vault/vault-provider";
-import { dayLabel, useClock } from "@/components/vault/when";
+import { useClock } from "@/components/vault/when";
 import { WhenPicker } from "@/components/vault/when-picker";
 import { cn } from "@/lib/utils";
-import { dayOf, newTask, setWhen, taskCategoryOf, taskGroups, taskTitle, type Task } from "@/lib/vault/tasks";
+import { newTask, setWhen, taskCategoryOf, taskGroups, type Task } from "@/lib/vault/tasks";
 
 const GROUPS = [
   ["late", "Late"],
@@ -22,12 +23,78 @@ const GROUPS = [
   ["none", "No date"],
 ] as const;
 
-/** Long enough to see the check, short enough to not wait for it */
-const FINISH_DELAY = 350;
 const SHOWN_DONE = 30;
 
-/** Everything by day: what is late, today, next, without a day, and what is done. */
-export function TasksPage() {
+export type TasksView = "list" | "schedule";
+const VIEW = "vault-tasks-view";
+
+/** List or schedule. Each device remembers its own. */
+export function useTasksView() {
+  const [view, setView] = useState<TasksView>(() => (localStorage.getItem(VIEW) === "schedule" ? "schedule" : "list"));
+  const change = (next: TasksView) => {
+    localStorage.setItem(VIEW, next);
+    setView(next);
+  };
+  return [view, change] as const;
+}
+
+type Props = {
+  view: TasksView;
+  onView: (view: TasksView) => void;
+  /** Phones: the day that is open in the schedule */
+  day: string;
+  onDay: (day: string) => void;
+  onAdd: (day?: string) => void;
+};
+
+export function TasksPage({ view, onView, day, onDay, onAdd }: Props) {
+  const views = <ViewSwitch view={view} onView={onView} />;
+  if (view === "list") {
+    return (
+      <>
+        <div data-slide className="mb-4 flex">{views}</div>
+        <TasksByDay />
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="max-md:hidden">
+        <MonthSchedule onAdd={onAdd}>{views}</MonthSchedule>
+      </div>
+      <div className="md:hidden">
+        <div className="mb-4 flex">{views}</div>
+        <DaySchedule day={day} onDay={onDay} />
+      </div>
+    </>
+  );
+}
+
+const VIEWS = [
+  ["list", "List", List],
+  ["schedule", "Schedule", CalendarDays],
+] as const;
+
+function ViewSwitch({ view, onView }: Pick<Props, "view" | "onView">) {
+  return (
+    <div role="group" aria-label="Show tasks as" className="flex rounded-lg bg-muted p-1 max-md:flex-1">
+      {VIEWS.map(([name, label, Icon]) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={view === name}
+          onClick={() => onView(name)}
+          className="flex h-8 items-center justify-center gap-2 rounded-md px-3.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-xs aria-pressed:ring-1 aria-pressed:ring-border max-md:flex-1"
+        >
+          <Icon className="size-4" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What is late, today, next, without a day, and what is done. */
+function TasksByDay() {
   const { data } = useVault();
   const sync = useSyncState();
   const { today } = useClock();
@@ -93,96 +160,6 @@ function DoneTasks({ tasks }: { tasks: Task[] }) {
         />
       )}
     </section>
-  );
-}
-
-/** Rows with straight columns. Each draws its own part of the frame, so it can slide on its own. */
-export function TaskList({ tasks, hideDay = false }: { tasks: Task[]; hideDay?: boolean }) {
-  return (
-    <ul className="@container">
-      {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} hideDay={hideDay} />
-      ))}
-    </ul>
-  );
-}
-
-const columns = "@2xl:grid-cols-[minmax(0,1fr)_9rem_12rem]";
-
-function TaskRow({ task, hideDay }: { task: Task; hideDay: boolean }) {
-  const { data, commit } = useVault();
-  const { today } = useClock();
-  const { finish, reopen } = useTaskActions();
-  const [finishing, setFinishing] = useState(false);
-  /** What still has to be saved after the check was shown */
-  const waiting = useRef<{ run: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
-
-  // Leaving the page or putting the tab away doesn't wait.
-  useEffect(() => {
-    const now = () => {
-      if (!waiting.current) return;
-      clearTimeout(waiting.current.timer);
-      const { run } = waiting.current;
-      waiting.current = null;
-      run();
-    };
-    const onHide = () => document.visibilityState === "hidden" && now();
-    document.addEventListener("visibilitychange", onHide);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      now();
-    };
-  }, []);
-
-  const done = task.doneAt !== null || finishing;
-  const category = taskCategoryOf(data, task);
-  const name = taskTitle(task);
-
-  const onCheck = (checked: boolean) => {
-    if (task.doneAt !== null) return slideAlong(() => reopen(task));
-    if (waiting.current) clearTimeout(waiting.current.timer);
-    waiting.current = null;
-    setFinishing(checked);
-    if (!checked) return;
-    const timer = setTimeout(() => {
-      waiting.current = null;
-      slideAlong(() => {
-        finish(task);
-        // A repeating task can stay in the same list.
-        setFinishing(false);
-      });
-    }, FINISH_DELAY);
-    waiting.current = { run: () => finish(task), timer };
-  };
-
-  const when =
-    task.doneAt !== null ? <span className="truncate">{dayLabel(dayOf(new Date(task.doneAt)), today)}</span> : <WhenLabel task={task} short={hideDay} />;
-  const hasWhen = task.doneAt !== null || (task.date !== null && (!hideDay || task.time !== null || task.repeat !== null));
-
-  return (
-    <li data-slide className="relative flex items-start gap-3 border-x border-b bg-card py-2.5 pr-2 pl-3.5 first:rounded-t-xl first:border-t last:rounded-b-xl">
-      {/* Covers the row, so a click anywhere opens the task. The buttons sit above it. */}
-      <button
-        type="button"
-        onClick={() => openTask(task.id)}
-        aria-label={`Open ${name}`}
-        className="absolute inset-0 rounded-[inherit] outline-none hover:bg-foreground/[0.025] focus-visible:ring-3 focus-visible:ring-ring/50"
-      />
-      <DoneBox checked={done} onCheckedChange={onCheck} aria-label={`Done: ${name}`} className="z-[1] mt-1" />
-      <div className={cn("pointer-events-none grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-0.5 self-center @2xl:items-center", columns)}>
-        <p className={cn("col-span-2 flex min-w-0 items-center gap-2 py-0.5 @2xl:col-span-1", done && "text-muted-foreground line-through")}>
-          <span className="line-clamp-3 min-w-0 wrap-anywhere">{name}</span>
-          {task.details.trim() && task.title.trim() && <TextAlignStart aria-label="Has details" className="size-3.5 shrink-0 text-muted-foreground" />}
-        </p>
-        {(category || hasWhen) && (
-          <>
-            <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl:text-sm">{category && <CategoryLabel category={category} />}</p>
-            <div className="flex min-w-0 text-xs text-muted-foreground @2xl:text-sm">{when}</div>
-          </>
-        )}
-      </div>
-      <StarButton task={task} onChange={(important) => slideAlong(() => commit({ save: [{ ...task, important }] }))} className="z-[1]" />
-    </li>
   );
 }
 

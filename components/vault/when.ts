@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { addDays, dateOf, dayOf, timeOf, type Repeat } from "@/lib/vault/tasks";
+import { addDays, addMonths, dateOf, dayOf, timeOf, type Repeat } from "@/lib/vault/tasks";
 
 /** The words of the app are English; the order of a date and the clock follow the device. */
 const locale = () => (navigator.language.startsWith("en") ? navigator.language : "en");
@@ -41,6 +41,18 @@ export function dayLabel(day: string, today: string): string {
 export const fullDay = (day: string) => format({ dateStyle: "full" }, dateOf(day));
 export const monthLabel = (day: string) => format({ month: "long", year: "numeric" }, dateOf(day));
 export const timeLabel = (time: string) => format({ timeStyle: "short" }, dateOf("2026-01-01", time));
+/** "3:00 – 4:00 PM", or only the start */
+export const timesLabel = (time: string, endTime?: string | null) =>
+  endTime
+    ? new Intl.DateTimeFormat(locale(), { timeStyle: "short" }).formatRange(dateOf("2026-01-01", time), dateOf("2026-01-01", endTime))
+    : timeLabel(time);
+/** The days a calendar shows for the month of `day`, in whole weeks */
+export function monthDays(day: string, weeks?: number): string[] {
+  const first = `${day.slice(0, 7)}-01`;
+  const before = (dateOf(first).getDay() - firstWeekday() + 7) % 7;
+  const length = Number(addDays(addMonths(first, 1), -1).slice(8));
+  return Array.from({ length: (weeks ?? Math.ceil((before + length) / 7)) * 7 }, (_, index) => addDays(first, index - before));
+}
 export const REPEATS: Record<Repeat, string> = { day: "Every day", week: "Every week", month: "Every month" };
 
 /** AM and PM, or 24 hours */

@@ -3,6 +3,7 @@ import * as account from "@/lib/server/account";
 import { PublicError } from "@/lib/server/errors";
 import { linkInfo } from "@/lib/server/link-info";
 import * as pin from "@/lib/server/pin";
+import { addDevice, pushKey, snooze } from "@/lib/server/reminders";
 import { sync } from "@/lib/server/sync";
 import { requests, type Action, type Replies, type RequestOf } from "@/lib/vault/protocol";
 
@@ -21,6 +22,9 @@ const actions: { [A in Action]: (body: RequestOf<A>) => Promise<Replies[A]> } = 
   "set-pin": pin.setPin,
   "check-pin": pin.checkPin,
   "link-info": linkInfo,
+  "add-device": addDevice,
+  "push-key": pushKey,
+  snooze,
   sync,
 };
 

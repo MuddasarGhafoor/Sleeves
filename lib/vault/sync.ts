@@ -1,6 +1,7 @@
-import { isPrivate, lockRecord, unlockRecord, type SpaceKeys } from "./crypto.ts";
+import { isPrivate, unlockRecord, type SpaceKeys } from "./crypto.ts";
 import { mergeVersions, type VaultItem } from "./model.ts";
 import type { RequestOf, SyncReply } from "./protocol.ts";
+import { sealItem, type SealedReminder } from "./reminders.ts";
 
 /**
  * Keeps this device and the server the same. Changes are always saved on the device first and
@@ -21,6 +22,8 @@ export type LocalRecord = {
   base?: string | null;
   /** While dirty: another version, to be combined with this one once the private notes are open */
   waiting?: { sealed: string; revision: number };
+  /** While dirty: the reminder that goes along. null = take it away, undefined = nothing about it. */
+  remind?: SealedReminder | null;
 };
 
 /** What an item is now and in which space, for the screen. null = gone, or private and locked. */
@@ -44,9 +47,9 @@ const PUSH_COUNT = 200;
 const PUSH_BYTES = 1_500_000;
 
 /** Saves changes on this device. `moved` = they may go to the other space. Call inside `exclusive`. */
-export async function saveLocally(store: RecordStore, changes: { id: string; sealed: string | null }[], moved = false) {
+export async function saveLocally(store: RecordStore, changes: Pick<LocalRecord, "id" | "sealed" | "remind">[], moved = false) {
   const current = await store.read(changes.map((change) => change.id));
-  const put = changes.map(({ id, sealed }): LocalRecord => {
+  const put = changes.map(({ id, sealed, remind }): LocalRecord => {
     const old = current.get(id);
     const revision = old?.revision ?? 0;
     // Edited here just after another device or tab moved it: never put it back by accident.
@@ -54,7 +57,7 @@ export async function saveLocally(store: RecordStore, changes: { id: string; sea
       old?.sealed && sealed && !moved && inPrivate(old.sealed) !== inPrivate(sealed)
         ? { sealed: old.sealed, revision }
         : old?.waiting;
-    return { id, sealed, revision, dirty: 1, base: baseOf(old?.dirty ? old.base : (old?.sealed ?? null), sealed), waiting };
+    return { id, sealed, revision, dirty: 1, base: baseOf(old?.dirty ? old.base : (old?.sealed ?? null), sealed), waiting, remind: remind === undefined ? old?.remind : remind };
   });
   await store.write({ put });
 }
@@ -87,7 +90,7 @@ export async function syncVault({ store, keys, send, exclusive, onChange }: Sync
     const { since, sent } = await exclusive(async () => ({ since: await store.cursor(), sent: firstBatch(await ready(store)) }));
     const reply = await send({
       since,
-      changes: sent.map((record) => ({ id: record.id, sealed: record.sealed, base: record.revision })),
+      changes: sent.map((record) => ({ id: record.id, sealed: record.sealed, base: record.revision, remind: record.remind })),
     });
     const left = await exclusive(async () => {
       await apply(sent, reply);
@@ -163,7 +166,7 @@ async function applyReply(
       continue;
     }
     if (sealed === null) {
-      put.push({ id, sealed: now.sealed, revision, dirty: 1, base: null });
+      put.push({ id, sealed: now.sealed, revision, dirty: 1, base: null, remind: now.remind });
       continue;
     }
     // In different spaces, it stays private.
@@ -181,13 +184,13 @@ async function applyReply(
     const key = keyFor(secret);
     if (inPrivate(sealed) === secret && JSON.stringify(item) === JSON.stringify(theirs)) keep(id, sealed, revision);
     else {
-      const merged = await lockRecord(key, id, item, secret);
-      put.push({ id, sealed: merged, revision, dirty: 1, base: baseOf(sealed, merged) });
+      const merged = await sealItem(key, item, secret);
+      put.push({ ...merged, revision, dirty: 1, base: baseOf(sealed, merged.sealed) });
     }
     updates.push({ id, private: secret, item });
     if (copy) {
       copies += 1;
-      put.push({ id: copy.id, sealed: await lockRecord(key, copy.id, copy, secret), revision: 0, dirty: 1, base: null });
+      put.push({ ...(await sealItem(key, copy, secret)), revision: 0, dirty: 1, base: null });
       updates.push({ id: copy.id, private: secret, item: copy });
     }
   }

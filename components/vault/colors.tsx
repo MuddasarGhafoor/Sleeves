@@ -11,7 +11,7 @@ export const colorName = (color: NoteColor) => (color === "none" ? "No color" : 
 const isOwn = (color: PlaceColor | null | undefined): color is `#${string}` => color?.startsWith("#") ?? false;
 
 /** Sets --dot, the strong color of a folder or category. globals.css has the ready-made ones. */
-const dotProps = (color: PlaceColor) =>
+export const dotProps = (color: PlaceColor) =>
   isOwn(color) ? { "data-dot-color": "own", style: { "--picked": color } as React.CSSProperties } : { "data-dot-color": color, style: undefined };
 
 /** The icon of each page has its own color, the same everywhere. */

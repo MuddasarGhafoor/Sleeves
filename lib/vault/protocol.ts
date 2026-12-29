@@ -15,6 +15,9 @@ export const MAX_PUSH_BYTES = 1_500_000;
 /** Space for one account: about 20,000 normal notes. */
 export const MAX_VAULT_BYTES = 20_000_000;
 
+/** The year 3000 */
+const MAX_DATE = 32_503_680_000_000;
+
 const sealed = z.string().regex(/^v1\.[A-Za-z0-9_-]+$/);
 /** p1 = from the private notes */
 export const sealedRecord = z.string().regex(/^[vp]1\.[A-Za-z0-9_-]+$/);
@@ -45,10 +48,23 @@ export const requests = {
   "check-pin": z.object({ id: z.uuid(), proof: key }),
   /** The only request with something readable from a note in it: a link, sent when someone asks for its title. */
   "link-info": z.object({ url: z.url({ protocol: /^https?$/ }).max(4000) }),
+  /** Where notifications for this device go. The address comes from its browser. */
+  "add-device": z.object({ endpoint: z.url({ protocol: /^https$/ }).max(1000), p256dh: base64url.length(87), auth: base64url.length(22) }),
+  "push-key": z.object({}),
+  /** Reminds again in an hour. */
+  snooze: z.object({ id: z.uuid() }),
   sync: z.object({
     since: z.int().min(0),
     changes: z
-      .array(z.object({ id: z.uuid(), sealed: sealedRecord.max(MAX_SEALED).nullable(), base: z.int().min(0) }))
+      .array(
+        z.object({
+          id: z.uuid(),
+          sealed: sealedRecord.max(MAX_SEALED).nullable(),
+          base: z.int().min(0),
+          /** When to send a notification, and its locked words (null = private). Left out = as it was. */
+          remind: z.object({ at: z.int().min(0).max(MAX_DATE), text: sealed.max(1500).nullable() }).nullish(),
+        }),
+      )
       .max(MAX_PUSH_COUNT)
       .refine((changes) => new Set(changes.map((change) => change.id)).size === changes.length),
   }),
@@ -91,5 +107,8 @@ export type Replies = {
    */
   "check-pin": { secret: string | null; triesLeft: number; pin: Pin | null };
   "link-info": { title: string };
+  "add-device": null;
+  "push-key": { key: string };
+  snooze: null;
   sync: SyncReply;
 };

@@ -7,6 +7,7 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Baseline,
+  Bell,
   ChevronDown,
   CircleDashed,
   Copy,
@@ -29,10 +30,12 @@ import { LinkBox } from "@/components/vault/link-box";
 import { noteActions } from "@/components/vault/note-actions";
 import { PlaceMenu } from "@/components/vault/place-menu";
 import { useMoveSpace } from "@/components/vault/private-door";
+import { ReminderLabel } from "@/components/vault/reminders";
 import { FormatBar, useNoteTextEditor } from "@/components/vault/rich-text";
 import { useDraft } from "@/components/vault/use-draft";
 import { closeNote } from "@/components/vault/use-place";
 import { useVault } from "@/components/vault/vault-provider";
+import { ReminderPicker } from "@/components/vault/when-picker";
 import { cn } from "@/lib/utils";
 import {
   categoryOf,
@@ -137,6 +140,15 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           )}
           <div className="ml-auto flex items-center gap-1">
             {!inTrash && (
+              <ReminderPicker
+                value={draft.reminder ?? null}
+                onChange={(reminder) => change({ ...draft, reminder })}
+                trigger={<Button variant="ghost" size="icon-lg" aria-label="Reminder" title="Reminder" />}
+              >
+                <Bell className={cn(draft.reminder && "fill-current")} />
+              </ReminderPicker>
+            )}
+            {!inTrash && (
               <Button
                 variant="ghost"
                 size="icon-lg"
@@ -218,6 +230,18 @@ export function NoteEditor({ note, onDeleteForever }: { note: Note; onDeleteFore
           )}
         </div>
 
+        {draft.reminder && !inTrash && (
+          <div className="px-4 pb-3 sm:px-6">
+            <ReminderPicker
+              align="start"
+              value={draft.reminder}
+              onChange={(reminder) => change({ ...draft, reminder })}
+              trigger={<button type="button" title="Change the reminder" className="max-w-full rounded-[14px] outline-none hover:brightness-95 focus-visible:ring-3 focus-visible:ring-ring/50" />}
+            >
+              <ReminderLabel reminder={draft.reminder} />
+            </ReminderPicker>
+          </div>
+        )}
         {links.length > 0 && (
           // About three rows, then it scrolls: the text keeps most of the room.
           <div className={cn("mb-3 grid max-h-48 shrink-0 auto-rows-max gap-1.5 overflow-y-auto px-4 sm:px-6", links.length > 1 && "sm:grid-cols-2")}>

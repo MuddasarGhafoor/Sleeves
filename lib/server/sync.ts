@@ -3,6 +3,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import { requireSession } from "@/lib/server/auth";
 import { PublicError } from "@/lib/server/errors";
 import { prisma } from "@/lib/server/prisma";
+import { saveReminders } from "@/lib/server/reminders";
 import { MAX_VAULT_BYTES, type RequestOf, type SyncReply } from "@/lib/vault/protocol";
 
 const MAX_RECORDS = 30_000;
@@ -70,6 +71,7 @@ export async function sync({ since, changes }: RequestOf<"sync">): Promise<SyncR
           where: { userId: user.id },
           data: { revision: vault.revision + rows.length, bytes: vault.bytes + growth },
         });
+        await saveReminders(tx, user.id, saved);
       }
 
       const accepted = rows.map(({ id, revision }) => ({ id, revision }));

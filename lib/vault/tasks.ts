@@ -16,6 +16,10 @@ export type Task = {
   date: string | null;
   /** Only together with a date */
   time: string | null;
+  /** Until when, on the same day. Only together with a time; older tasks don't have it. */
+  endTime?: string | null;
+  /** The reminder: how many minutes before (reminders.ts). Only together with a date. */
+  remind?: number | null;
   /** Only together with a date */
   repeat: Repeat | null;
   /** The day the repeating started: "every month on the 31st" is the 28th in February and the 31st again in March. */
@@ -25,7 +29,7 @@ export type Task = {
   createdAt: number;
 };
 export type TaskCategory = { type: "task-category"; id: string; name: string; color?: PlaceColor; createdAt: number };
-export type When = Pick<Task, "date" | "time" | "repeat">;
+export type When = Pick<Task, "date" | "time" | "endTime" | "remind" | "repeat">;
 
 export function newTask(part: Partial<Task> = {}, now = Date.now()): Task {
   return {
@@ -72,11 +76,30 @@ export function addMonths(day: string, months: number): string {
   return dayOf(new Date(last.getFullYear(), last.getMonth(), Math.min(dayOfMonth, last.getDate()), 12));
 }
 
-/** A new day, time or repeating. Without a day there is no time and no repeating. */
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** How long, in minutes */
+export const lengthOf = (time: string, endTime: string) => minutes(endTime) - minutes(time);
+/** Later the same day, or null when that is after midnight */
+export function addMinutes(time: string, length: number): string | null {
+  const total = minutes(time) + length;
+  return total < 24 * 60 ? `${two(Math.floor(total / 60))}:${two(total % 60)}` : null;
+}
+
+/** Another start keeps the length. */
+export function setTime(when: When, time: string | null): When {
+  const endTime = time && when.time && when.endTime ? addMinutes(time, lengthOf(when.time, when.endTime)) : null;
+  // Without a time, the reminder is in the morning of that day or the day before.
+  const remind = time || !when.remind || when.remind === 24 * 60 ? when.remind : 0;
+  return { ...when, time, endTime, remind };
+}
+
+/** A new day, time or repeating. Without a day there is nothing else. */
 export const setWhen = (task: Task, when: When): Task => ({
   ...task,
   date: when.date,
   time: when.date ? when.time : null,
+  endTime: when.date && when.time ? (when.endTime ?? null) : null,
+  remind: when.date ? (when.remind ?? null) : null,
   repeat: when.date ? when.repeat : null,
   repeatFrom: !when.date || !when.repeat ? null : when.date === task.date && when.repeat === task.repeat ? (task.repeatFrom ?? when.date) : when.date,
 });
@@ -92,9 +115,21 @@ export function nextDay(task: Task, today: string): string | null {
   }
 }
 
+/** Does it come on this day? "again" = a later day of a repeating task. */
+export function comesOn(task: Task, day: string): "itself" | "again" | null {
+  if (!task.date || day < task.date) return null;
+  if (day === task.date) return "itself";
+  if (!task.repeat || task.doneAt !== null) return null;
+  const from = task.repeatFrom ?? task.date;
+  if (task.repeat === "day") return "again";
+  if (task.repeat === "week") return dateOf(from).getDay() === dateOf(day).getDay() ? "again" : null;
+  const months = (Number(day.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(day.slice(5, 7)) - Number(from.slice(5, 7));
+  return addMonths(from, months) === day ? "again" : null;
+}
+
 /** Late: its day is over, or its time today. */
 export const isLate = (task: Task, today: string, time: string) =>
-  task.doneAt === null && task.date !== null && (task.date < today || (task.date === today && task.time !== null && task.time < time));
+  task.doneAt === null && task.date !== null && (task.date < today || (task.date === today && task.time !== null && (task.endTime ?? task.time) < time));
 
 // --- Reading ---------------------------------------------------------------------------------
 
@@ -131,6 +166,17 @@ export function taskGroups(data: VaultData, today: string): TaskGroups {
   return groups;
 }
 
+export type DayTask = { task: Task; again: boolean };
+
+/** One day of the schedule: first what can be done any time, then by time. */
+export const tasksOn = (data: VaultData, day: string): DayTask[] =>
+  data.tasks
+    .flatMap((task) => {
+      const comes = comesOn(task, day);
+      return comes ? [{ task, again: comes === "again" }] : [];
+    })
+    .sort(({ task: a }, { task: b }) => compare(a.time ?? "", b.time ?? "") || byWhen({ ...a, date: day }, { ...b, date: day }));
+
 /** Tasks that contain every word, also by category. The done ones come last. */
 export function searchTasks(data: VaultData, query: string): Task[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -149,7 +195,7 @@ export function searchTasks(data: VaultData, query: string): Task[] {
 export function finishTask(task: Task, today: string, now = Date.now()): Task[] {
   const next = nextDay(task, today);
   if (!next) return [{ ...task, doneAt: now }];
-  const done: Task = { ...task, id: newId(), repeat: null, repeatFrom: null, doneAt: now };
+  const done: Task = { ...task, id: newId(), repeat: null, repeatFrom: null, doneAt: now, remind: undefined };
   return [{ ...task, date: next, repeatFrom: task.repeatFrom ?? task.date }, done];
 }
 

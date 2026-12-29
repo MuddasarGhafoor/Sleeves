@@ -10,8 +10,10 @@ import {
   newTask,
   nextDay,
   searchTasks,
+  setTime,
   setWhen,
   taskGroups,
+  tasksOn,
   type Task,
   type TaskCategory,
 } from "./tasks.ts";
@@ -124,4 +126,33 @@ test("one task changed on two devices", () => {
   assert.equal((item as Task).title, "Theirs");
   assert.equal(copy!.title, "Ours (other version)");
   assert.notEqual(copy!.id, base.id);
+});
+
+test("another start keeps the length, but never goes past midnight", () => {
+  const interview = { date: TODAY, time: "15:00", endTime: "16:30", repeat: null };
+  assert.equal(setTime(interview, "10:15").endTime, "11:45");
+  assert.equal(setTime(interview, "23:00").endTime, null);
+  assert.equal(setTime(interview, null).endTime, null);
+  assert.equal(setWhen(task("a"), { ...interview, date: null }).endTime, null);
+  // Late after it ended, not after it started.
+  const meeting = setWhen(task("a"), interview);
+  assert.equal(isLate(meeting, TODAY, "16:00"), false);
+  assert.equal(isLate(meeting, TODAY, "16:31"), true);
+});
+
+test("the schedule shows repeating tasks on every day they come", () => {
+  const every = (id: string, repeat: Task["repeat"], date: string, time: string | null = null) => setWhen(task(id), { date, time, repeat });
+  const data = groupItems([
+    every("daily", "day", "2026-12-28", "20:00"),
+    every("weekly", "week", "2026-12-21", "08:00"),
+    every("rent", "month", "2026-10-31"),
+    task("once", { date: "2026-12-28" }),
+    task("finished", { date: "2026-12-28", time: "07:00", doneAt: 1 }),
+  ]);
+  const on = (day: string) => tasksOn(data, day).map(({ task, again }) => (again ? `${task.id}+` : task.id));
+  assert.deepEqual(on("2026-12-27"), []);
+  assert.deepEqual(on("2026-12-28"), ["once", "finished", "weekly+", "daily"]);
+  assert.deepEqual(on("2026-12-31"), ["rent+", "daily+"]);
+  assert.deepEqual(on("2027-02-28"), ["rent+", "daily+"], "the last day of a short month");
+  assert.deepEqual(on("2027-03-28"), ["daily+"]);
 });

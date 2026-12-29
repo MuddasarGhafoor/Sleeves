@@ -40,6 +40,7 @@ model Session {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   pin       Pin?
+  push      PushDevice?
 
   @@index([userId])
   @@map("session")
@@ -107,6 +108,7 @@ model Vault {
   bytes        Int      @default(0)
   createdAt    DateTime    @default(now())
   records      Record[]
+  reminders    Reminder[]
   privatePin   PrivatePin?
 
   @@map("vault")
@@ -127,6 +129,36 @@ model Record {
   @@id([userId, id])
   @@index([userId, revision])
   @@map("record")
+}
+
+/// When to wake the devices for a task or note (lib/server/reminders.ts)
+model Reminder {
+  userId String
+  vault  Vault     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  /// The record it belongs to
+  id     String
+  /// The time that was chosen
+  at     DateTime  @db.Timestamptz(3)
+  /// When to send it. null = sent. "In 1 hour" sets it again.
+  due    DateTime? @db.Timestamptz(3)
+  /// The words, locked with the vault key. null = from the private notes
+  text   String?
+
+  @@id([userId, id])
+  @@index([due])
+  @@map("reminder")
+}
+
+/// A signed-in device that shows notifications. Goes away when it signs out.
+model PushDevice {
+  sessionId String  @id
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// The address and keys its browser gave
+  endpoint  String  @unique
+  p256dh    String
+  auth      String
+
+  @@map("push_device")
 }
 
 /// The PIN that opens the private notes, one for all devices of the account (see lib/server/pin.ts)

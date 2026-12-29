@@ -6,8 +6,9 @@ const TIMING = { duration: 280, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
 /**
  * Makes a change that moves things on the page (opening or closing the sidebar) and lets the notes
- * and everything marked `data-slide` glide to their new places. The page is laid out only once,
- * for its final size; doing that again for every frame would make it stutter.
+ * and everything marked `data-slide` glide to their new places. With `data-slide="wide"` something
+ * also grows or shrinks to its new width, so its far edge stays where it is. The page is laid out
+ * only once, for its final size; doing that again for every frame would make it stutter.
  */
 export function slideAlong(change: () => void) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return change();
@@ -23,8 +24,14 @@ export function slideAlong(change: () => void) {
     elements.forEach((element, index) => {
       const x = before[index].left - after[index].left;
       const y = before[index].top - after[index].top;
-      if ((!x && !y) || !(inView(before[index]) || inView(after[index]))) return;
-      element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { ...TIMING, id: ID, composite: "add" });
+      const width = element.dataset.slide === "wide" && after[index].width ? before[index].width / after[index].width : 1;
+      if ((!x && !y && width === 1) || !(inView(before[index]) || inView(after[index]))) return;
+      // It grows from its middle, so the middle is what has to move.
+      const middle = x + (after[index].width * (width - 1)) / 2;
+      element.animate(
+        [{ transform: `translate(${middle}px, ${y}px) scaleX(${width})` }, { transform: "translate(0, 0) scaleX(1)" }],
+        { ...TIMING, id: ID, composite: "add" },
+      );
     });
   };
 

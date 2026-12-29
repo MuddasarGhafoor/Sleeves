@@ -12,7 +12,6 @@ import {
   createPin,
   createVault,
   isPrivate,
-  lockRecord,
   passwordKeys,
   pinProof,
   recoveryProof,
@@ -27,6 +26,7 @@ import {
 import { applyChange, expiredNotes, groupItems, type Change, type Note, type VaultData, type VaultItem } from "@/lib/vault/model";
 import { sealedSize } from "@/lib/vault/keep";
 import { MAX_SEALED, MAX_VAULT_BYTES, type SignedIn } from "@/lib/vault/protocol";
+import { sealItem } from "@/lib/vault/reminders";
 import type { Task } from "@/lib/vault/tasks";
 import {
   clearAccount,
@@ -561,9 +561,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setSync((current) => (current.status === "synced" ? { status: "syncing" } : current));
       waiting.current += 1;
       exclusive(async () => {
-        const sealed = await Promise.all(
-          save.map(async (item) => ({ id: item.id, sealed: await lockRecord(key, item.id, item, secret) })),
-        );
+        const sealed = await Promise.all(save.map((item) => sealItem(key, item, secret)));
         if (sealed.some((record) => record.sealed.length > MAX_SEALED)) throw new TooLongError();
         await saveLocally(recordStore(userId), [...sealed, ...remove.map((id) => ({ id, sealed: null }))], moved);
       })

@@ -40,6 +40,8 @@ export function PhoneBar({ view, add, onGo }: { view: View; add: { label: string
           {tab("Tasks", CircleCheck, "tasks")}
         </div>
         <div className="relative w-28 shrink-0">
+          {/* The sides are a line higher than the drawing. */}
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-background" />
           {/* The bar curves around the button. */}
           <svg viewBox="0 0 112 56" className="block h-14 w-28" aria-hidden>
             <path d={`M0 .5${CURVE}V56H0Z`} className="fill-background" />
