@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
+import { headers } from "next/headers";
 import { Suspense } from "react";
 import { NewPageAtTop } from "@/components/new-page-at-top";
 import { ThemeWatcher } from "@/components/theme-watcher";
@@ -17,12 +18,15 @@ export const metadata: Metadata = {
   description: appDescription,
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // From proxy.ts: without it, the browser doesn't run the script. Reading it also makes every page fresh.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // The theme script adds `.dark` before React loads, so the class differs from the server HTML.
     <html lang="en" suppressHydrationWarning className={`${geistSans.variable} h-full antialiased`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* Browsers hide the nonce from React. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full font-sans">
         <ThemeWatcher />

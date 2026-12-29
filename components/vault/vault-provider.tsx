@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAutoLock } from "@/components/vault/auto-lock";
 import { enterPrivate, leavePrivate, watchPrivateAddress } from "@/components/vault/use-place";
 import { ApiError, call, OfflineError } from "@/lib/vault/api";
+import { BACKUP_INFO, openBackup, privateKeyWith, writeBackup, type Backup, type BackupInfo } from "@/lib/vault/backup";
 import {
   addPrivate,
   changePassword,
@@ -24,7 +25,8 @@ import {
   type VaultKey,
 } from "@/lib/vault/crypto";
 import { applyChange, expiredNotes, groupItems, type Change, type Note, type VaultData, type VaultItem } from "@/lib/vault/model";
-import { MAX_SEALED, type SignedIn } from "@/lib/vault/protocol";
+import { sealedSize } from "@/lib/vault/keep";
+import { MAX_SEALED, MAX_VAULT_BYTES, type SignedIn } from "@/lib/vault/protocol";
 import type { Task } from "@/lib/vault/tasks";
 import {
   clearAccount,
@@ -78,7 +80,21 @@ type Actions = ReturnType<typeof makeActions> & {
   openPrivate: (key: CryptoKey) => Promise<void>;
   /** Back to the normal notes, in every tab. */
   lockPrivate: () => void;
+  /** Waits until this device has everything. False without internet. */
+  untilSynced: () => Promise<boolean>;
+  /** Everything on this device in one locked file. */
+  makeBackup: () => Promise<string>;
+  noteBackup: (part: Partial<Pick<BackupInfo, "savedAt" | "quietUntil">>) => void;
+  /**
+   * Adds what is missing. `typed` opens the file. Private notes in it also need this account's
+   * password, which is asked for only if `typed` isn't the same.
+   */
+  restoreBackup: (backup: Backup, typed: string, password?: string) => Promise<Restored>;
 };
+
+export type Restored =
+  | { status: "password" | "no-private" | "full" }
+  | { status: "done"; count: number; unreadable: number; undo: () => void };
 
 /** The space on the screen */
 type OpenVault = {
@@ -341,6 +357,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const syncSoon = useRef<(delay?: number) => void>(() => {});
   const runSync = useRef<() => Promise<void>>(async () => {});
   const [checking, setChecking] = useState(false);
+  const syncStatus = useRef(sync.status);
+  useEffect(() => {
+    syncStatus.current = sync.status;
+  }, [sync.status]);
 
   const tell = useCallback((message: Message) => channel.current?.postMessage(message), []);
 
@@ -569,6 +589,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const openSpace = state.status === "open" ? (state.private ?? state) : null;
   const data = openSpace?.data ?? null;
   const spaceKey = openSpace?.key ?? null;
+  const backupInfo = state.status === "open" ? state.data.backup : null;
   const commit = useCallback(
     (change: Partial<Change>) => {
       if (spaceKey) write(spaceKey, isPrivateOpen, change);
@@ -624,8 +645,44 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         lockHere();
         tell({ lock: true });
       },
+      untilSynced: async () => {
+        await runSync.current();
+        for (let waited = 0; waited < 60_000; waited += 200) {
+          const status = syncStatus.current;
+          if (status === "synced") return true;
+          if (status === "offline" || status === "problem") return false;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        return false;
+      },
+      makeBackup: async () => {
+        if (!account) throw new Error("Nobody is signed in.");
+        return writeBackup(account.lock, await exclusive(readRecords));
+      },
+      noteBackup: (part) => {
+        if (key) write(key, false, { save: [{ ...(backupInfo ?? BACKUP_INFO), ...part }] });
+      },
+      restoreBackup: async (backup, typed, password) => {
+        if (!account || !key) throw new Error("The notes are locked.");
+        const here = (await exclusive(readRecords)).filter((record) => record.sealed !== null);
+        const found = await openBackup(backup, typed, new Set(here.map((record) => record.id)));
+        const items = [...found.normal, ...found.private];
+        const size = here.reduce((sum, record) => sum + record.sealed!.length, 0) + items.reduce((sum, item) => sum + sealedSize(item), 0);
+        if (size > MAX_VAULT_BYTES) return { status: "full" };
+
+        if (found.private.length > 0) {
+          if (!account.lock.private) return { status: "no-private" };
+          const secret = await privateKeyWith(account.lock, password ?? typed);
+          if (!secret && password !== undefined) throw new WrongSecretError();
+          if (!secret) return { status: "password" };
+          write(secret, true, { save: found.private });
+        }
+        write(key, false, { save: found.normal });
+        const undo = () => write(key, false, { remove: items.map((item) => item.id) });
+        return { status: "done", count: items.length, unreadable: found.unreadable, undo };
+      },
     }),
-    [account, key, tell, forgetDevice, lockHere],
+    [account, key, backupInfo, tell, forgetDevice, lockHere, write],
   );
   const syncNow = useCallback(async () => {
     setChecking(true);

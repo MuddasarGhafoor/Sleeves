@@ -12,19 +12,26 @@ const COPY = "vault-app";
 async function keepCopy() {
   const response = await fetch("/app", { cache: "no-store" });
   if (!response.ok) return;
-  const page = await response.clone().text();
+  const page = await textOf(response.clone());
   const files = performance
     .getEntriesByType("resource")
     .map((entry) => entry.name)
     .filter((name) => name.startsWith(`${window.location.origin}/_next/static/`));
 
   const old = await caches.match("/app", { cacheName: COPY });
-  if (old && (await old.text()) !== page) await caches.delete(COPY);
+  if (old && (await textOf(old)) !== page) await caches.delete(COPY);
   const copy = await caches.open(COPY);
   const kept = new Set((await copy.keys()).map((request) => request.url));
   await copy.addAll([...new Set(files)].filter((file) => !kept.has(file)));
   // Last: a page without its files would be of no use.
   await copy.put("/app", response);
+}
+
+/** What the page says, without the random code that every page view gets (proxy.ts). */
+async function textOf(response: Response) {
+  const nonce = /'nonce-([^']+)'/.exec(response.headers.get("Content-Security-Policy") ?? "")?.[1];
+  const text = await response.text();
+  return nonce ? text.replaceAll(nonce, "") : text;
 }
 
 /** Starts public/share-worker.js: sharing to the installed app, and opening it without internet. */

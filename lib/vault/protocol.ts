@@ -17,8 +17,8 @@ export const MAX_VAULT_BYTES = 20_000_000;
 
 const sealed = z.string().regex(/^v1\.[A-Za-z0-9_-]+$/);
 /** p1 = from the private notes */
-const sealedRecord = z.string().regex(/^[vp]1\.[A-Za-z0-9_-]+$/);
-const lock = z.object({
+export const sealedRecord = z.string().regex(/^[vp]1\.[A-Za-z0-9_-]+$/);
+export const lockSchema = z.object({
   version: z.literal(1),
   kdf: z.object({ memory: z.int(), iterations: z.int(), parallelism: z.int() }),
   salt: base64url.max(64),
@@ -30,16 +30,16 @@ const pin = z.object({ id: z.uuid(), sealed: sealed.max(600) });
 
 export const requests = {
   "send-code": z.object({ email }),
-  "sign-up": z.object({ email, code: z.string().regex(/^\d{6}$/, "The code has 6 digits."), authKey: key, recoveryProof: key, lock }),
+  "sign-up": z.object({ email, code: z.string().regex(/^\d{6}$/, "The code has 6 digits."), authKey: key, recoveryProof: key, lock: lockSchema }),
   prelogin: z.object({ email }),
   "sign-in": z.object({ email, authKey: key }),
   "sign-out": z.object({}),
   "recover-start": z.object({ email, recoveryProof: key }),
-  "recover-finish": z.object({ email, recoveryProof: key, authKey: key, lock }),
-  "change-password": z.object({ authKey: key, newAuthKey: key, lock }),
+  "recover-finish": z.object({ email, recoveryProof: key, authKey: key, lock: lockSchema }),
+  "change-password": z.object({ authKey: key, newAuthKey: key, lock: lockSchema }),
   "delete-account": z.object({ authKey: key }),
   /** For accounts from before private notes: the private key and a new recovery key. */
-  "add-private": z.object({ authKey: key, recoveryProof: key, lock: lock.required({ private: true }) }),
+  "add-private": z.object({ authKey: key, recoveryProof: key, lock: lockSchema.required({ private: true }) }),
   account: z.object({}),
   "set-pin": pin.extend({ proof: key, secret: key }),
   "check-pin": z.object({ id: z.uuid(), proof: key }),
@@ -56,7 +56,7 @@ export const requests = {
 
 export type Action = keyof typeof requests;
 export type RequestOf<A extends Action> = z.infer<(typeof requests)[A]>;
-export type Lock = z.infer<typeof lock>;
+export type Lock = z.infer<typeof lockSchema>;
 
 type Pin = z.infer<typeof pin>;
 

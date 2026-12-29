@@ -106,3 +106,9 @@ export function recordStore(userId: string): RecordStore {
       }),
   };
 }
+
+/** The folder for automatic backups, on this device. Goes away when the account signs out. */
+const FOLDER = "backup-folder";
+export const readBackupFolder = async () => (await info<FileSystemDirectoryHandle>(FOLDER)) ?? null;
+export const saveBackupFolder = (folder: FileSystemDirectoryHandle | null) =>
+  write((store) => void (folder ? store.put(folder, FOLDER) : store.delete(FOLDER)));

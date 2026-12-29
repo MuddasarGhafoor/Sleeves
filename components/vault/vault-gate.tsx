@@ -18,6 +18,7 @@ import {
   useForm,
   useWork,
 } from "@/components/vault/form";
+import { BackupProvider } from "@/components/vault/backup";
 import { NotesApp } from "@/components/vault/notes-app";
 import { PrivateDoor } from "@/components/vault/private-door";
 import { useVaultActions, useVaultState } from "@/components/vault/vault-provider";
@@ -31,14 +32,16 @@ export function VaultGate() {
   if (state.status === "loading") return null;
   if (state.status === "open" && !state.recoveryKey) {
     return (
-      <PrivateDoor>
-        {/* For useSearchParams. Only around the notes: around this whole component, React would load
-            it later than the provider and find a different screen than the server sent. */}
-        <Suspense fallback={null}>
-          {/* A new app for each space, so nothing from one stays in the other: search, selection, dialogs. */}
-          <NotesApp key={state.private ? "private" : "normal"} />
-        </Suspense>
-      </PrivateDoor>
+      <BackupProvider>
+        <PrivateDoor>
+          {/* For useSearchParams. Only around the notes: around this whole component, React would load
+              it later than the provider and find a different screen than the server sent. */}
+          <Suspense fallback={null}>
+            {/* A new app for each space, so nothing from one stays in the other: search, selection, dialogs. */}
+            <NotesApp key={state.private ? "private" : "normal"} />
+          </Suspense>
+        </PrivateDoor>
+      </BackupProvider>
     );
   }
 

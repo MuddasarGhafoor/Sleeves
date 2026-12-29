@@ -43,11 +43,7 @@ export const limits = {
 
 /** Counts one try and returns how many there were and when it starts over (one query). */
 async function countTry({ key, seconds }: Limit) {
-  // The first part removes other keys that ran out over a day ago, so the table stays small.
   const [row] = await prisma.$queryRaw<{ count: number; wait: number }[]>`
-    with cleanup as (
-      delete from rate_limit where "resetAt" < now() - interval '1 day' and key <> ${key}
-    )
     insert into rate_limit as r (key, count, "resetAt")
     values (${key}, 1, now() + make_interval(secs => ${seconds}::int))
     on conflict (key) do update set
@@ -57,8 +53,21 @@ async function countTry({ key, seconds }: Limit) {
   return row;
 }
 
+/**
+ * Removes what ran out over a day ago, so the table stays small. On its own and skipping rows in
+ * use: together with counting, two requests could wait for each other forever.
+ */
+const cleanUp = () =>
+  prisma.$executeRaw`
+    delete from rate_limit where key in (
+      select key from rate_limit where "resetAt" < now() - interval '1 day' for update skip locked
+    )`.catch((error) => console.error("[limits] Could not clean up.", error));
+
 export async function enforceLimits(list: Limit[]) {
-  const results = await Promise.all(list.map(async (limit) => ({ limit, ...(await countTry(limit)) })));
+  const [results] = await Promise.all([
+    Promise.all(list.map(async (limit) => ({ limit, ...(await countTry(limit)) }))),
+    cleanUp(),
+  ]);
   const waits = results.filter((result) => result.count > result.limit.max).map((result) => result.wait);
   if (waits.length === 0) return;
   const minutes = Math.max(1, Math.ceil(Math.max(...waits) / MINUTE));

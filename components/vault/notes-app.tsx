@@ -5,6 +5,7 @@ import { Lock, Plus, Search, X } from "lucide-react";
 import { LogoMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { AccountMenu } from "@/components/vault/account-menu";
+import { BackupBanner } from "@/components/vault/backup";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/vault/dialogs";
 import { NoteCard } from "@/components/vault/note-card";
 import { NoteEditor } from "@/components/vault/note-editor";
@@ -196,6 +197,7 @@ export function NotesApp() {
           )}
         </header>
         <SyncBanner />
+        {!isPrivate && <BackupBanner />}
         {!isPrivate && <TestNotesBanner />}
 
         <main onMouseDown={!searching && view.name === "tasks" ? undefined : selectionBox.onMouseDown} className="flex flex-1 flex-col px-4 pt-5 pb-32 sm:px-6">

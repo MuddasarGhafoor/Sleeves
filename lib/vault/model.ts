@@ -3,6 +3,7 @@
  * A category can stand on its own, and so can a note.
  */
 
+import type { BackupInfo } from "./backup.ts";
 import { findLinks, type Link } from "./links.ts";
 import { richToLines, richToText, type RichNode } from "./rich.ts";
 import type { Task, TaskCategory } from "./tasks.ts";
@@ -51,7 +52,7 @@ export type Note = {
   createdAt: number;
   updatedAt: number;
 };
-export type VaultItem = Folder | Category | Note | Task | TaskCategory;
+export type VaultItem = Folder | Category | Note | Task | TaskCategory | BackupInfo;
 
 export type VaultData = {
   folders: Folder[];
@@ -60,6 +61,8 @@ export type VaultData = {
   /** Their rules are in tasks.ts */
   tasks: Task[];
   taskCategories: TaskCategory[];
+  /** When the last backup was made (backup.ts) */
+  backup: BackupInfo | null;
 };
 /** One change to the vault: what to save and what to remove for good. */
 export type Change = { save: VaultItem[]; remove: string[] };
@@ -313,6 +316,7 @@ export const allItems = (data: VaultData): VaultItem[] => [
   ...data.notes,
   ...data.tasks,
   ...data.taskCategories,
+  ...(data.backup ? [data.backup] : []),
 ];
 
 export function groupItems(items: VaultItem[]): VaultData {
@@ -322,5 +326,6 @@ export function groupItems(items: VaultItem[]): VaultData {
     notes: items.filter((item) => item.type === "note"),
     tasks: items.filter((item) => item.type === "task"),
     taskCategories: items.filter((item) => item.type === "task-category"),
+    backup: items.find((item) => item.type === "backup") ?? null,
   };
 }

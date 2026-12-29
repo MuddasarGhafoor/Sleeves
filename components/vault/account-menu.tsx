@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, CircleUser, Grid3x3, Import, KeyRound, LogOut, Moon, Sun, Trash2 } from "lucide-react";
+import { Archive, CircleUser, Grid3x3, HardDriveDownload, Import, KeyRound, LogOut, Moon, Sun, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/theme-toggle";
 import { DeleteAccountDialog, PasswordDialog, PinDialog, SignOutDialog } from "@/components/vault/account-dialogs";
+import { BackupDialog } from "@/components/vault/backup-dialog";
 import { PAGE_COLORS, PaintedIcon } from "@/components/vault/colors";
 import { KeepDialog } from "@/components/vault/keep-dialog";
 import { usePrivateLock } from "@/components/vault/private-door";
@@ -21,6 +22,7 @@ import { useVaultState } from "@/components/vault/vault-provider";
 const dialogs = {
   pin: PinDialog,
   password: PasswordDialog,
+  backup: BackupDialog,
   keep: KeepDialog,
   "sign-out": SignOutDialog,
   delete: DeleteAccountDialog,
@@ -69,6 +71,9 @@ export function AccountMenu({ onGo }: { onGo: (page: "archive" | "trash") => voi
         <KeyRound /> Change password
       </DropdownMenuItem>
       <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => setOpen("backup")}>
+        <HardDriveDownload /> Backups
+      </DropdownMenuItem>
       <DropdownMenuItem onClick={() => setOpen("keep")}>
         <Import /> Import from Google Keep
       </DropdownMenuItem>
