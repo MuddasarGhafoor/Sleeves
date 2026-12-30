@@ -11,6 +11,7 @@ test("devices get a name people know", () => {
     ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "Safari on iPhone", "phone"],
     ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1", "Chrome on iPhone", "phone"],
     ["Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", "Firefox on Linux", "computer"],
+    ["PhoneApp/1.0.0 (Android)", "Sleeves app on Android", "phone"],
     ["", "Unknown device", "computer"],
   ];
   for (const [agent, name, kind] of cases) assert.deepEqual(describeDevice(agent), { name, kind });

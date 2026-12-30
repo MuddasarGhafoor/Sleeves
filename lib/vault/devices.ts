@@ -1,6 +1,10 @@
 /** Turns what a browser says about itself into words: "Chrome on Windows". The first match counts. */
 
+import { appName } from "../site.ts";
+
 const BROWSERS: [RegExp, string][] = [
+  // The phone app (mobile/src/device/api.ts)
+  [/PhoneApp\//, `${appName} app`],
   [/Edg(e|A|iOS)?\//, "Edge"],
   [/OPR\/|Opera/, "Opera"],
   [/SamsungBrowser\//, "Samsung Internet"],

@@ -1,0 +1,5 @@
+# Its own packages, apart from the website in the folder above.
+allowBuilds:
+  esbuild: true
+# Install scripts of other libraries are never run. Without this line pnpm also stops at the first one.
+strictDepBuilds: false

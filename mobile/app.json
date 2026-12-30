@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Sleeves",
+    "slug": "sleeves",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["android", "web"],
+    "android": {
+      "package": "com.muddasarghafoor.sleeves",
+      "allowBackup": false,
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": ["android.permission.USE_EXACT_ALARM", "android.permission.SCHEDULE_EXACT_ALARM"],
+      "blockedPermissions": ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"],
+      "adaptiveIcon": {
+        "backgroundColor": "#7268d6",
+        "foregroundImage": "./assets/icon-foreground.png",
+        "monochromeImage": "./assets/icon-monochrome.png"
+      }
+    },
+    "web": { "favicon": "./assets/icon.png" },
+    "plugins": [
+      "expo-font",
+      "expo-sqlite",
+      ["expo-secure-store", { "configureAndroidBackup": false }],
+      ["expo-notifications", { "icon": "./assets/notification.png", "color": "#7268d6" }],
+      ["expo-sharing", { "ios": { "enabled": false }, "android": { "enabled": true, "singleShareMimeTypes": ["text/plain"] } }],
+      [
+        "expo-splash-screen",
+        { "image": "./assets/splash.png", "imageWidth": 120, "backgroundColor": "#f9fafb", "dark": { "image": "./assets/splash.png", "backgroundColor": "#101113" } }
+      ]
+    ]
+  }
+}

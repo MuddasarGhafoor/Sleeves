@@ -6,7 +6,7 @@
 import { findLink } from "./links.ts";
 import { cleanName, isEmptyNote, newId, newNote, noteText, setLinkTitle, type Category, type Change, type Note, type NoteColor, type VaultData } from "./model.ts";
 import { MAX_SEALED } from "./protocol.ts";
-import { zipEntries } from "./zip.ts";
+import { zipEntries, type ZipFile } from "./zip.ts";
 
 export type KeepNote = { note: Note; labels: string[] };
 export type KeepExport = {
@@ -92,8 +92,11 @@ export function readKeepNote(file: string, raw: unknown): (KeepNote & { trashed:
   return { note, labels, trashed: raw.isTrashed === true, pictures: listOf(raw.attachments).length > 0 };
 }
 
+/** `File` in the browser; the phone app has its own kind. */
+export type KeepFile = ZipFile & { name: string; text: () => Promise<string> };
+
 /** Reads the chosen files: the zip as it was downloaded, or the JSON files from it. */
-export async function readKeepFiles(files: File[], data: VaultData): Promise<KeepExport> {
+export async function readKeepFiles(files: KeepFile[], data: VaultData): Promise<KeepExport> {
   const sources = (
     await Promise.all(
       files.map(async (file) =>

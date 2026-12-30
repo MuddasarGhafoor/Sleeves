@@ -3,7 +3,12 @@
  * big zip full of pictures is no problem.
  */
 
+import { inflateText } from "./inflate.ts";
+
 export type ZipEntry = { name: string; size: number; read: () => Promise<string> };
+
+/** A file of the browser or of the phone */
+export type ZipFile = { size: number; slice: (from: number, to: number) => { arrayBuffer: () => Promise<ArrayBuffer>; text: () => Promise<string> } };
 
 export class NotAZipError extends Error {}
 
@@ -14,9 +19,9 @@ const ENTRY = 0x02014b50;
 const FULL_16 = 0xffff;
 const FULL_32 = 0xffffffff;
 
-const viewOf = async (blob: Blob, from: number, to: number) => new DataView(await blob.slice(from, to).arrayBuffer());
+const viewOf = async (blob: ZipFile, from: number, to: number) => new DataView(await blob.slice(from, to).arrayBuffer());
 
-export async function zipEntries(blob: Blob): Promise<ZipEntry[]> {
+export async function zipEntries(blob: ZipFile): Promise<ZipEntry[]> {
   // The list of files is at the end, followed by a comment of at most 64 KB.
   const tailStart = Math.max(0, blob.size - 22 - FULL_16);
   const tail = await viewOf(blob, tailStart, blob.size);
@@ -72,11 +77,11 @@ function sizes(list: DataView, at: number, extraStart: number, extraLength: numb
   throw new NotAZipError();
 }
 
-async function readEntry(blob: Blob, offset: number, packed: number, method: number): Promise<string> {
+async function readEntry(blob: ZipFile, offset: number, packed: number, method: number): Promise<string> {
   const head = await viewOf(blob, offset, offset + 30);
   const start = offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
   const data = blob.slice(start, start + packed);
   if (method === 0) return data.text();
   if (method !== 8) throw new NotAZipError();
-  return new Response(data.stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  return inflateText(await data.arrayBuffer());
 }
